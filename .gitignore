@@ -210,3 +210,7 @@ __marimo__/
 .venv/
 __pycache__/
 *.pyc
+videos/
+*.pt
+*.mp4
+runs/
