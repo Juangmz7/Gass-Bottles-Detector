@@ -53,7 +53,7 @@ mAP50      ~0.97
 
 Script                   | Purpose                                      |
 ------------------------ | -------------------------------------------- |
-scripts/train_model.py   | Trains the YOLOv8 model using `dataset.yaml` |
+scripts/train_model.py   | Trains the YOLOv8n model using `dataset.yaml` |
 scripts/test_model.py    | Runs detection on images or video clips      |
 scripts/video_cut.py     | Cuts long videos into short 20s test clips   |
 
@@ -61,14 +61,7 @@ scripts/video_cut.py     | Cuts long videos into short 20s test clips   |
 - Python 3.8+
 - LabelImg (for manual labeling)
 - pip install -r requirements.txt
-
----
-
-## Data
-The dataset is not stored in GitHub due to size limitations.  
-All training and validation images/videos must be added manually in a local `dataset/` or `videos/` folder.  
-These folders are listed in `.gitignore`.
-
+  
 ---
 
 ## How to run
@@ -77,4 +70,13 @@ python scripts/train_model.py
 
 Test your model:
 python scripts/test_model.py
+
+---
+
+## Data
+The dataset is not stored in GitHub due to size limitations.  
+All training and validation images/videos must be added manually in a local `dataset/` or `videos/` folder.  
+These folders are listed in `.gitignore`.
+
+
 
