@@ -1,35 +1,80 @@
-# Python Virtuele Omgeving Setup
+# Bottle Detection Project (AI Applications)
 
-## 1️ Virtuele omgeving maken
+The `README.md` in this repository holds the latest information about our work.  
+You can find here:
 
-### Mac / Linux
-```bash
-#Make virtual env en start the env
-python3 -m venv .venv
-source .venv/bin/activate
+---
 
-python -m venv .venv
-.venv\Scripts\Activate.ps1
+## Context of our project
+This project aims to automatically detect and classify gas bottles using AI and computer vision.  
+The goal is to identify bottles that should not be refilled, for example bottles that have a dent in them or where the manufacturer is not correct.  
+The system uses video or image input and outputs either:
+- `1` → keep the bottle  
+- `0` → push the bottle out  
 
-#install packages uit requirements
-pip install -r requirements.txt
+---
 
-#Nieuwe package toevoegen
-pip install (package-naam)
+## Customer requirements
+The main functional requirements are:
+- Detect bottles
+- Identify visible damage or dents
+- Identify if the bottle is from Primagaz BE or Benegas 
+- Check if the date is correct, <x 
+- Check the if the tarra weight is ok
+- Decide if the bottle is “OK” or “NOK”
 
-#Nieuwe packages aan requirements file toevoegen
-pip freeze > requirements.txt
+---
 
-#Fine-tune yolo model (het beste model staat dan in: runs/detect/train3/weights/best.pt)
-python scripts/train.py
+## General architecture of our algorithm
+1. Image/Video Capture – a single or multiple cameras record bottles moving on a conveyor.
+2. Object Detection (YOLOv8) – the AI model detects and classifies bottles (front/side/back views).
+3. Decision Logic – combines detections and classification results to produce a binary decision (`OK` or `NOK`).
+4. Output – visual feedback (bounding boxes with confidence scores) or automated signal to a pusher mechanism.
 
-#Test het model met images (resultaten worden opgeslagen in: runs/detect/predict)
-python scripts/test_model_images.py
+The model is based on YOLOv8n, fine-tuned with our own labeled dataset of gas bottles.
 
-#Test het model met video (resultaten worden ipgeslagen in: runs/detect/predict2)
-python scripts/test_model_video.py
+---
 
-#Test het model met val images
-python scripts/test_model_images.py
+## Latest performance results
+After initial fine-tuning with approximately:
+- 200 training images
+- 20 validation images
+the model achieved:
 
-#Voor het testen van het model met een video, moet je de video nog van minio halen. Deze video's zijn 7 minuten lang ofzo, dus ik gebruik het cutvideo script daarvoor.
+Metric     Value 
+---------  ----- 
+Precision  ~0.95 
+Recall     ~1.00 
+mAP50      ~0.97
+
+---
+
+## Scripts and tools
+
+Script                   | Purpose                                      |
+------------------------ | -------------------------------------------- |
+scripts/train_model.py   | Trains the YOLOv8 model using `dataset.yaml` |
+scripts/test_model.py    | Runs detection on images or video clips      |
+scripts/video_cut.py     | Cuts long videos into short 20s test clips   |
+
+### Required tools and libraries
+- Python 3.8+
+- LabelImg (for manual labeling)
+- pip install -r requirements.txt
+
+---
+
+## Data
+The dataset is not stored in GitHub due to size limitations.  
+All training and validation images/videos must be added manually in a local `dataset/` or `videos/` folder.  
+These folders are listed in `.gitignore`.
+
+---
+
+## How to run
+Train your model:
+python scripts/train_model.py
+
+Test your model:
+python scripts/test_model.py
+

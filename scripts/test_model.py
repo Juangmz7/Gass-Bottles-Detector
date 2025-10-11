@@ -2,7 +2,7 @@ from ultralytics import YOLO
 
 model_path = '../runs/detect/train3/weights/best.pt'
 
-test_images_path = '../dataset/images/val'
+test_images_path = '../dataset/images/val' #../videos/(your video)
 
 model = YOLO(model_path)
 
