@@ -214,3 +214,4 @@ videos/
 *.pt
 *.mp4
 runs/
+*.cache
