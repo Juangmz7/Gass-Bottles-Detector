@@ -211,6 +211,7 @@ __marimo__/
 __pycache__/
 *.pyc
 videos/
+output_video/
 *.pt
 *.mp4
 runs/
