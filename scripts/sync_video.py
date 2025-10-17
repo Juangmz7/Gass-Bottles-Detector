@@ -2,7 +2,6 @@ import os, sys, time, cv2, numpy as np
 from ultralytics import YOLO
 from collections import deque
 
-# =================== CONFIG (combo / lecturer's solution) ===================
 VIDEO_PATHS = [
     "../output_video/cam1.mp4",
     "../output_video/cam2.mp4",
@@ -29,7 +28,6 @@ STEP     = 5   # evaluate combo every STEP frames
 N        = 6   # need N identical combos in a row (no None)
 CLEAR_N  = 3   # require CLEAR_N empty combos between bottles
 
-# ============================================================================
 
 def ensure_files():
     for p in VIDEO_PATHS:
