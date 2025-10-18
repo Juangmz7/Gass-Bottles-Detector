@@ -36,8 +36,14 @@ def extract_clip(input_path: str, output_path: str, start_time: int, duration: i
 
 
 def main():
-    # Common configuration
-    base_input = "../videos/Video{}.mp4"
+    # List of input videos
+    # Paths to the input videos which has been tested
+    base_input = [
+        "../videos/14_55_back_left_cropped.mp4",
+        "../videos/14_55_front_cropped.mp4",
+        "../videos/14_55_top_cropped.mp4",
+    ]
+
     base_output = "../output_video/cam{}.mp4"
     duration = 20  # seconds
 
@@ -45,16 +51,18 @@ def main():
     videos = [
         {"id": 1, "start_time": 3},
         {"id": 2, "start_time": 1},
-        {"id": 3, "start_time": 1},
+        {"id": 3, "start_time": 5},
     ]
 
     # Process all videos in a loop
     for v in videos:
-        input_path = base_input.format(v["id"])
-        output_path = base_output.format(v["id"])
-        print(f"Processing Video{v['id']} -> cam{v['id']}.mp4")
         try:
+            input_path = base_input[v["id"] - 1]  # access the correct path from list
+            output_path = base_output.format(v["id"])
+            print(f"Processing Video{v['id']} -> cam{v['id']}.mp4")
+            
             extract_clip(input_path, output_path, v["start_time"], duration)
+        
         except Exception as e:
             print(f"Error processing Video{v['id']}: {e}")
 
