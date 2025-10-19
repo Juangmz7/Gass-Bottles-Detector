@@ -6,7 +6,7 @@ You can find here:
 ---
 
 ## Context of our project
-This project aims to automatically detect and classify gas bottles using AI and computer vision.  
+This project aims to automatically detect and classify gas bottles using AI.  
 The goal is to identify bottles that should not be refilled, for example bottles that have a dent in them or where the manufacturer is not correct.  
 The system uses video or image input and outputs either:
 - `1` → keep the bottle  
@@ -26,8 +26,8 @@ The main functional requirements are:
 ---
 
 ## General architecture of our algorithm
-1. Image/Video Capture – a single or multiple cameras record bottles moving on a conveyor.
-2. Object Detection (YOLOv8) – the AI model detects and classifies bottles (front/side/back views).
+1. Image/Video Capture – multiple cameras record bottles moving on a conveyor.
+2. Object Detection (YOLOv8n) – the AI model detects and classifies bottles (front/side/top views).
 3. Decision Logic – combines detections and classification results to produce a binary decision (`OK` or `NOK`).
 4. Output – visual feedback (bounding boxes with confidence scores) or automated signal to a pusher mechanism.
 
@@ -38,14 +38,14 @@ The model is based on YOLOv8n, fine-tuned with our own labeled dataset of gas bo
 ## Latest performance results
 After initial fine-tuning with approximately:
 - 200 training images
-- 20 validation images
+- 41 validation images
 the model achieved:
 
 Metric     Value 
 ---------  ----- 
-Precision  ~0.95 
-Recall     ~1.00 
-mAP50      ~0.97
+Precision  ~0.90  -> Van alle detecties die het model als “gasfles” voorspelt, is ongeveer 90% effectief correct.
+Recall     ~0.99  -> Van alle echte flessen in de beelden herkent het model er 99% correct.
+mAP50      ~0.97  -> Een waarde van 0.97 toont aan dat het model zowel nauwkeurig als consistent detecteert, met weinig overlapfouten. Dus de bounding boxes zijn goed gepositioneerd
 
 ---
 
@@ -56,6 +56,7 @@ Script                   | Purpose                                      |
 scripts/train_model.py   | Trains the YOLOv8n model using `dataset.yaml` |
 scripts/test_model.py    | Runs detection on images or video clips      |
 scripts/video_cut.py     | Cuts long videos into short 20s test clips   |
+scripts/sync_video.py    | Detects from 3 different camera's showing and id per bottle |
 
 ### Required tools and libraries
 - Python 3.8+
@@ -70,6 +71,9 @@ python scripts/train_model.py
 
 Test your model:
 python scripts/test_model.py
+
+Test Sync with 3 camera's
+python scripts/sync_video.py
 
 ---
 
