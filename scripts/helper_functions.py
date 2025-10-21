@@ -1,5 +1,6 @@
 import csv
 import cv2
+import numpy as np
 
 def get_dominant_color(roi):
     """
@@ -53,36 +54,40 @@ def get_dominant_color(roi):
         # print(f"Color detection error: {e}")
         return "Unknown"
 
-def write_structured_data_to_csv(filepath, data, header):
+import csv
+import os # Not strictly needed for this fix, but good practice
+
+def write_structured_data_to_csv(filepath, data, header, mode='w'):
     """
     Writes a list of dictionaries to a CSV file.
+    The header is only written when mode is 'w'.
 
     Args:
         filepath (str): The full path for the output CSV file.
         data (list): A list of dictionaries. Each dictionary represents a row.
         header (list): A list of strings for the CSV header (column titles).
-                       The order in this list determines the column order.
+        mode (str): 'w' (write) or 'a' (append).
     """
-    # The 'w' mode means we are writing to the file. If the file already exists,
-    # its contents will be overwritten.
-    # 'newline=""' is a crucial argument when working with the csv module.
-    # It prevents extra blank rows from being written into the file.
     try:
-        with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
+        with open(filepath, mode, newline='', encoding='utf-8') as csvfile:
             # DictWriter is used because our data is a list of dictionaries.
-            # It maps the dictionary keys to the header fields provided.
-            # This is a very convenient way to write structured data.
             writer = csv.DictWriter(csvfile, fieldnames=header)
 
-            # 1. Write the header row to the CSV file.
-            writer.writeheader()
+            # --- THIS IS THE FIX ---
+            # 1. Only write the header row if we are in 'write' mode ('w').
+            #    This creates a new file or overwrites an old one.
+            #    If mode is 'a' (append), this is skipped.
+            if mode == 'w':
+                writer.writeheader()
+            # --- END OF FIX ---
 
-            # 2. Write all the data rows to the CSV file.
-            #    'writerows' takes an iterable (like our list of dictionaries)
-            #    and writes each item as a row.
+            # 2. Write all the data rows.
+            #    If data is an empty list (like your first call), this does nothing.
+            #    If data has items, it appends them.
             writer.writerows(data)
 
-        print(f"Successfully wrote data to '{filepath}'")
+        # This can be noisy, maybe remove it if it prints too much in the loop
+        # print(f"Successfully wrote data to '{filepath}'")
 
     except IOError as e:
         print(f"Error writing to file {filepath}: {e}")

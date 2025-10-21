@@ -7,6 +7,9 @@ from ultralytics import YOLO
 from collections import defaultdict
 import csv
 import helper_functions as hf
+from helper_classes import GasBottle
+from datetime import datetime
+
 
 
 # --- CONFIGURATION ---
@@ -17,8 +20,11 @@ VIDEO_PATHS = [
     "../output_video/cam2.mp4",
     "../output_video/cam3.mp4",
 ]
+
+
+DETECTION_MODEL_NAME = "train4"
 # Path to the trained YOLO model file
-MODEL_PATH = "runs/detect/train4/weights/best.pt"
+MODEL_PATH = "runs/detect/" + DETECTION_MODEL_NAME + "/weights/best.pt"
 
 # --- DISPLAY & MODEL PARAMETERS ---
 
@@ -35,6 +41,11 @@ YOLO_IMGSZ = 480
 YOLO_CONF = 0.4
 # Maximum distance between a new detection and a previous one to maintain the same ID
 DIST_THRESH = 100
+
+# --- OUTPUT CSV SETUP ---
+output_dir = "../output_data/"
+csv_header = ["ObjectID", "Timestamp_in", "Timestamp_out", "Duration", "Detected_cams", "Color"]
+
 
 # --- HELPER FUNCTIONS ---
 
@@ -122,8 +133,19 @@ def main():
     # NEW: Define a max age for trackers
     MAX_AGE = 30  # e.g., 30 frames
 
+    # CSV Setup moved inside 
+    current_datetime = datetime.now().strftime("%Y-%m-%d_%Hh%Mm")
+    output_filename = f'M{DETECTION_MODEL_NAME}_{current_datetime}.csv'
+    # Create the full path to the file
+    final_output_filepath = os.path.join(output_dir, output_filename) 
+    
+    # Write the header ONCE before the loop
+    hf.write_structured_data_to_csv(final_output_filepath, [], csv_header, mode='w')
+    print(f"[INFO] Logging data to: {final_output_filepath}")
+
     print("[INFO] Press ESC to quit.")
 
+    # Main loop to process video frames
     # Main loop to process video frames
     while True:
         # Read frames from all video captures simultaneously
@@ -131,6 +153,9 @@ def main():
         # If any video ends, break the loop
         if not all(ok):
             break
+        
+        # Get the timestamp for this batch of frames
+        current_time = datetime.now()
 
         # Resize each frame to fit its panel
         panels = [letterbox(f, PANEL_W, PANEL_H) for f in frames]
@@ -139,38 +164,49 @@ def main():
 
         # Process each camera frame
         for ci, frame in enumerate(panels):
-            # --- NEW TRACKING LOGIC STARTS HERE ---
+            # --- MODIFIED TRACKING LOGIC STARTS HERE ---
 
-            # 1. Create a list of detections for this frame: [{'center':(cx,cy), 'box':box, 'matched_id':None}]
+            # 1. Create a list of detections for this frame
             result = model.predict(
                 source=frame, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)[0]
             current_detections = []
             if result.boxes is not None and len(result.boxes) > 0:
                 boxes = result.boxes.xyxy.cpu().numpy()
                 for box in boxes:
+                    # Get Color here
+                    x1, y1, x2, y2 = map(int, box)
+                    color_name = "N/A"
+                    if y1 < y2 and x1 < x2:
+                        roi = frame[y1:y2, x1:x2]
+                        if roi.size > 0:
+                            color_name = hf.get_dominant_color(roi)
+                    
                     current_detections.append({
                         'center': center_of_box(box),
                         'box': box,
+                        'color': color_name,  # Store color with detection
                         'matched_id': None
                     })
 
             # 2. Increment age of all existing trackers
             #    And build a list of trackers to match against
             unmatched_tracker_ids = []
-            for tid, (px, py, age) in trackers[ci].items():
-                trackers[ci][tid] = (px, py, age + 1)  # Increment age
+            # Use GasBottle object
+            for tid, bottle in trackers[ci].items():
+                bottle.increment_age() # Use class method
                 unmatched_tracker_ids.append(tid)
+                # print(f"Tracker {tid} age incremented to {bottle.age}") # Debug print
 
             # 3. Match new detections to existing trackers
-            #    We iterate through detections and find the closest *available* tracker
             for i, det in enumerate(current_detections):
                 cx, cy = det['center']
                 best_dist = DIST_THRESH
                 best_tid = None
 
                 for tid in unmatched_tracker_ids:
-                    px, py, age = trackers[ci][tid]
-                    dist = np.hypot(cx - px, cy - py)
+                    # Get position from bottle object
+                    bottle = trackers[ci][tid]
+                    dist = np.hypot(cx - bottle.cx, cy - bottle.cy)
 
                     if dist < best_dist:
                         best_dist = dist
@@ -178,11 +214,14 @@ def main():
 
                 if best_tid is not None:
                     # We found a match!
-                    # Update tracker position, reset age, and mark as matched
-                    # Update pos, reset age
-                    trackers[ci][best_tid] = (cx, cy, 0)
+                    # Update the GasBottle object
+                    bottle_to_update = trackers[ci][best_tid]
+                    bottle_to_update.update(
+                        center=(cx, cy),
+                        timestamp=current_time,
+                        color=det['color']
+                    )
                     det['matched_id'] = best_tid
-                    # This tracker is no longer available
                     unmatched_tracker_ids.remove(best_tid)
 
             # 4. Handle unmatched detections (assign new IDs)
@@ -191,29 +230,47 @@ def main():
                     # This is a new object
                     assigned_id = next_id[ci]
                     next_id[ci] += 1
-                    trackers[ci][assigned_id] = (
-                        # Add new tracker
-                        det['center'][0], det['center'][1], 0)
+                    
+                    # === THIS IS THE "ENTER" EVENT ===
+                    # Create and store a new GasBottle object
+                    new_bottle = GasBottle(
+                        id=assigned_id,
+                        center=det['center'],
+                        timestamp_in=current_time, # Log entry time
+                        cam_id=ci + 1,             # Use 1-based camera ID
+                        color=det['color']
+                    )
+                    trackers[ci][assigned_id] = new_bottle
+                    # ==================================
+                    
                     det['matched_id'] = assigned_id  # Assign for drawing
 
             # 5. Handle unmatched trackers (remove if too old)
             for tid in unmatched_tracker_ids:
-                px, py, age = trackers[ci][tid]
-                if age > MAX_AGE:
-                    # This tracker is officially lost, remove it
+                # Check age from bottle object
+                bottle = trackers[ci][tid]
+                if bottle.age > MAX_AGE:
+                    # === THIS IS THE "LEAVE" EVENT ===
+                    
+                    # 1. Get the final data from the bottle
+                    log_data = bottle.get_log_data()
+                    
+                    # 2. Append its data to the CSV file (mode 'a')
+                    hf.write_structured_data_to_csv(
+                        final_output_filepath, [log_data], csv_header, mode='a'
+                    )
+
+                    bottle.print_info()
+                    
+                    # 3. This tracker is officially lost, remove it
                     del trackers[ci][tid]
+                    # ==================================
 
             # 6. Draw all *detected* objects from this frame
             for det in current_detections:
                 x1, y1, x2, y2 = map(int, det['box'])
                 assigned_id = det['matched_id']
-
-                # Get color
-                color_name = "Unknown"
-                if y1 < y2 and x1 < x2:
-                    roi = frame[y1:y2, x1:x2]
-                    if roi.size > 0:
-                        color_name = hf.get_dominant_color(roi)
+                color_name = det['color'] # Get color from detection
 
                 # Draw the bounding box
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (40, 200, 40), 2)
@@ -222,9 +279,8 @@ def main():
                 label_text = f"ID {assigned_id} | {color_name}"
                 draw_label(frame, x1, max(0, y1 - 6), label_text)
 
-            # --- NEW TRACKING LOGIC ENDS HERE ---
+            # --- MODIFIED TRACKING LOGIC ENDS HERE ---
 
-            # No longer needed: trackers[ci] = new_tracks
             vis.append(frame)
 
         # Concatenate the processed frames horizontally to create a grid
@@ -232,8 +288,11 @@ def main():
         # Display the final grid
         cv2.imshow(WINDOW_NAME, grid)
 
+        print(trackers)
+
         # Exit the loop if the 'ESC' key is pressed
         if (cv2.waitKey(1) & 0xFF) == 27:
+            print("[INFO] ESC pressed. Exiting...")
             break
 
     # --- CLEANUP ---
