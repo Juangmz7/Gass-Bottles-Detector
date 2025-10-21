@@ -2,16 +2,12 @@ import os, sys, time, cv2, numpy as np
 from ultralytics import YOLO
 from collections import deque
 
-from pathlib import Path
-DATA_PATH = Path(__file__).resolve().parent.parent 
-print(f"DATA_PATH: {DATA_PATH}")
-
 VIDEO_PATHS = [
-    DATA_PATH / "output_video/cam1.mp4",
-    DATA_PATH / "output_video/cam2.mp4",
-    DATA_PATH / "output_video/cam3.mp4",
+    "../output_video/cam1.mp4",
+    "../output_video/cam2.mp4",
+    "../output_video/cam3.mp4",
 ]
-MODEL_PATH = DATA_PATH / "runs/detect/train4/weights/best.pt"
+MODEL_PATH = "runs/detect/train/weights/best.pt"
 
 WINDOW_NAME = "3-View | Combo Logic (FAST MODE)"
 PANEL_W, PANEL_H = 420, 280  # smaller panels -> faster drawing

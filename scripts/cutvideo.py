@@ -38,18 +38,13 @@ def extract_clip(input_path: str, output_path: str, start_time: int, duration: i
 def main():
     # List of input videos
     # Paths to the input videos which has been tested
-    from pathlib import Path
-    DATA_PATH = Path(__file__).resolve().parent.parent 
-    print(f"DATA_PATH: {DATA_PATH}")
-
-
     base_input = [
-        DATA_PATH / "video/original_files/14_55_back_left_cropped.mp4",
-        DATA_PATH / "video/original_files/14_55_front_cropped.mp4",
-        DATA_PATH / "video/original_files/14_55_top_cropped.mp4",
+        "../videos/14_55_back_left_cropped.mp4",
+        "../videos/14_55_front_cropped.mp4",
+        "../videos/14_55_top_cropped.mp4",
     ]
 
-    base_output = DATA_PATH / "output_video/cam{}.mp4"
+    base_output = "../output_video/cam{}.mp4"
     duration = 20  # seconds
 
     # List of videos with their custom start times
@@ -58,12 +53,12 @@ def main():
         {"id": 2, "start_time": 1},
         {"id": 3, "start_time": 5},
     ]
-    
+
     # Process all videos in a loop
     for v in videos:
         try:
             input_path = base_input[v["id"] - 1]  # access the correct path from list
-            output_path = str(base_output).format(v["id"])
+            output_path = base_output.format(v["id"])
             print(f"Processing Video{v['id']} -> cam{v['id']}.mp4")
             
             extract_clip(input_path, output_path, v["start_time"], duration)
