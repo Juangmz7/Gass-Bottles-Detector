@@ -216,3 +216,6 @@ output_video/
 *.mp4
 runs/
 *.cache
+
+# Output data
+output_data/
