@@ -20,6 +20,13 @@ class GasBottle:
         if color != "N/A":
             self.color_history.append(color)
 
+    def set_id(self, new_id):
+        """
+        Sets a new ID for this gas bottle.
+        Useful if you want to reassign IDs.
+        """
+        self.id = new_id
+
     def update(self, center, timestamp, color):
         """
         Called when a matching detection is found for this bottle.

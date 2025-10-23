@@ -249,6 +249,7 @@ def main():
             for tid in unmatched_tracker_ids:
                 # Check age from bottle object
                 bottle = trackers[ci][tid]
+                bottle.set_id(tid)
                 if bottle.age > MAX_AGE:
                     # === THIS IS THE "LEAVE" EVENT ===
                     
@@ -287,8 +288,6 @@ def main():
         grid = cv2.hconcat(vis)
         # Display the final grid
         cv2.imshow(WINDOW_NAME, grid)
-
-        print(trackers)
 
         # Exit the loop if the 'ESC' key is pressed
         if (cv2.waitKey(1) & 0xFF) == 27:
