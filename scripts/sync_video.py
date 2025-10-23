@@ -7,9 +7,8 @@ from ultralytics import YOLO
 from collections import defaultdict
 import csv
 import helper_functions as hf
-from helper_classes import GasBottle
+from helper_classes import GasBottle, GlobalBottle
 from datetime import datetime
-
 
 
 # --- CONFIGURATION ---
@@ -44,7 +43,8 @@ DIST_THRESH = 100
 
 # --- OUTPUT CSV SETUP ---
 output_dir = "../output_data/"
-csv_header = ["ObjectID", "Timestamp_in", "Timestamp_out", "Duration", "Detected_cams", "Color"]
+csv_header = ["ObjectID", "Timestamp_in",
+              "Timestamp_out", "Duration", "Detected_cams", "Color"]
 
 
 # --- HELPER FUNCTIONS ---
@@ -80,6 +80,56 @@ def letterbox(img, W, H, color=(0, 0, 0)):
     return canvas
 
 
+def check_and_add_global_bottle(global_bottles, new_bottle):
+    """
+    Checks if a GlobalBottle with the same ID exists in the list.
+    If it does, adds the new GasBottle instance to it.
+    If not, creates a new GlobalBottle and adds it to the list.
+    """
+    for gb in global_bottles:
+        if gb.global_id == new_bottle.global_id:
+            gb.add_instance(new_bottle)
+            print(f"[INFO] Added to existing GlobalBottle ID {gb.global_id}")
+            print_global_bottles(global_bottles)
+            return
+    # If not found, create a new GlobalBottle
+    new_global_bottle = GlobalBottle(new_bottle)
+    global_bottles.append(new_global_bottle)
+    print(f"[INFO] Created new GlobalBottle ID {new_global_bottle.global_id}")
+    print_global_bottles(global_bottles)
+
+
+def print_global_bottles(global_bottles):
+    """Prints information about all GlobalBottles for debugging."""
+    print("=== Global Bottles Info ===")
+    for gb in global_bottles:
+        print(f"GlobalBottle ID {gb.global_id}:")
+        for b in gb.get_all_instances():
+            print(f"  Cam {b.cam_id} | ID {b.global_id} | Age {b.age}")
+    print("===========================")
+
+
+def check_and_log_lost_bottles(global_bottles, final_output_filepath):
+    """
+    Checks for lost bottles in the global tracking list.
+    A bottle is considered lost if all its instances are stale.
+    """
+    print(global_bottles)
+    for gb in global_bottles:
+        if gb.is_stale(MAX_AGE):
+            print(
+                f"[INFO] GlobalBottle ID {gb.global_id} is lost. Logging data...")
+            for b in gb.get_all_instances():
+                print(f"  Age (frames not seen): {b.age} from Cam {b.cam_id}")
+            print(
+                f"[INFO] Logging lost bottle data for GlobalBottle ID {gb.global_id}...")
+            # Log the lost bottle's data
+            hf.write_structured_data_to_csv(
+                final_output_filepath, [gb.get_global_log_data()], csv_header, mode='a')
+            # Remove the lost bottle from the global list
+            global_bottles.remove(gb)
+
+
 def draw_label(bg, x, y, txt, scale=0.7, thick=2, fg=(255, 255, 255), bgc=(0, 0, 0)):
     """Draws a text label with a filled background on an image."""
     (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
@@ -97,14 +147,7 @@ def center_of_box(box):
     return ((x1 + x2) / 2, (y1 + y2) / 2)
 
 
-
-
-
-
-
-
 # =================== MAIN FUNCTION (MODIFIED) ===================
-
 # Add this new parameter near the top with your other parameters
 MAX_AGE = 30  # Max frames to keep a "lost" track before deleting it
 
@@ -133,14 +176,15 @@ def main():
     # NEW: Define a max age for trackers
     MAX_AGE = 30  # e.g., 30 frames
 
-    # CSV Setup moved inside 
+    # CSV Setup moved inside
     current_datetime = datetime.now().strftime("%Y-%m-%d_%Hh%Mm")
     output_filename = f'M{DETECTION_MODEL_NAME}_{current_datetime}.csv'
     # Create the full path to the file
-    final_output_filepath = os.path.join(output_dir, output_filename) 
-    
+    final_output_filepath = os.path.join(output_dir, output_filename)
+
     # Write the header ONCE before the loop
-    hf.write_structured_data_to_csv(final_output_filepath, [], csv_header, mode='w')
+    hf.write_structured_data_to_csv(
+        final_output_filepath, [], csv_header, mode='w')
     print(f"[INFO] Logging data to: {final_output_filepath}")
 
     print("[INFO] Press ESC to quit.")
@@ -153,7 +197,7 @@ def main():
         # If any video ends, break the loop
         if not all(ok):
             break
-        
+
         # Get the timestamp for this batch of frames
         current_time = datetime.now()
 
@@ -161,6 +205,9 @@ def main():
         panels = [letterbox(f, PANEL_W, PANEL_H) for f in frames]
         # List to hold the visualized frames
         vis = []
+
+        # unique bottles across all cameras
+        global_bottles = []
 
         # Process each camera frame
         for ci, frame in enumerate(panels):
@@ -180,7 +227,7 @@ def main():
                         roi = frame[y1:y2, x1:x2]
                         if roi.size > 0:
                             color_name = hf.get_dominant_color(roi)
-                    
+
                     current_detections.append({
                         'center': center_of_box(box),
                         'box': box,
@@ -193,7 +240,7 @@ def main():
             unmatched_tracker_ids = []
             # Use GasBottle object
             for tid, bottle in trackers[ci].items():
-                bottle.increment_age() # Use class method
+                bottle.increment_age()  # Use class method
                 unmatched_tracker_ids.append(tid)
                 # print(f"Tracker {tid} age incremented to {bottle.age}") # Debug print
 
@@ -230,48 +277,39 @@ def main():
                     # This is a new object
                     assigned_id = next_id[ci]
                     next_id[ci] += 1
-                    
+
                     # === THIS IS THE "ENTER" EVENT ===
                     # Create and store a new GasBottle object
                     new_bottle = GasBottle(
-                        id=assigned_id,
+                        global_id=assigned_id,
                         center=det['center'],
-                        timestamp_in=current_time, # Log entry time
+                        timestamp_in=current_time,  # Log entry time
                         cam_id=ci + 1,             # Use 1-based camera ID
                         color=det['color']
                     )
                     trackers[ci][assigned_id] = new_bottle
                     # ==================================
-                    
+
                     det['matched_id'] = assigned_id  # Assign for drawing
+                    check_and_add_global_bottle(global_bottles, new_bottle)
 
             # 5. Handle unmatched trackers (remove if too old)
             for tid in unmatched_tracker_ids:
                 # Check age from bottle object
                 bottle = trackers[ci][tid]
-                bottle.set_id(tid)
                 if bottle.age > MAX_AGE:
-                    # === THIS IS THE "LEAVE" EVENT ===
-                    
-                    # 1. Get the final data from the bottle
-                    log_data = bottle.get_log_data()
-                    
-                    # 2. Append its data to the CSV file (mode 'a')
-                    hf.write_structured_data_to_csv(
-                        final_output_filepath, [log_data], csv_header, mode='a'
-                    )
 
-                    bottle.print_info()
-                    
                     # 3. This tracker is officially lost, remove it
                     del trackers[ci][tid]
                     # ==================================
+
+            check_and_log_lost_bottles(global_bottles, final_output_filepath)
 
             # 6. Draw all *detected* objects from this frame
             for det in current_detections:
                 x1, y1, x2, y2 = map(int, det['box'])
                 assigned_id = det['matched_id']
-                color_name = det['color'] # Get color from detection
+                color_name = det['color']  # Get color from detection
 
                 # Draw the bounding box
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (40, 200, 40), 2)

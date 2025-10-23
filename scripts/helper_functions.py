@@ -55,7 +55,6 @@ def get_dominant_color(roi):
         return "Unknown"
 
 import csv
-import os # Not strictly needed for this fix, but good practice
 
 def write_structured_data_to_csv(filepath, data, header, mode='w'):
     """
