@@ -65,7 +65,7 @@ def iou_xyxy(a, b):
     union = area_a + area_b - inter + 1e-9
     return float(inter / union)
 
-# ---------------- IoU tracker per camera ----------------
+#  IoU tracker per camera 
 class IoUTracker:
     def __init__(self, iou_thresh=0.3, inactive_timeout=60):
         self.iou_thresh = iou_thresh
@@ -125,7 +125,6 @@ def biggest_local_id(active_tracks):
             best_lid = lid
     return best_lid
 
-# =============================== MAIN ===============================
 def main():
     ensure_files()
     try: cv2.setNumThreads(0)
@@ -221,7 +220,7 @@ def main():
         grid = cv2.hconcat(vis)
         cv2.imshow(WINDOW_NAME, grid)
 
-        # 🔥 removed FPS limiting (no sleep) for maximum playback speed
+        # removed FPS limiting (no sleep) for maximum playback speed
         if (cv2.waitKey(1) & 0xFF) == 27:
             print("[INFO] ESC pressed. Bye.")
             break
