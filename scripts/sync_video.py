@@ -3,11 +3,11 @@ from ultralytics import YOLO
 from collections import deque
 
 VIDEO_PATHS = [
-    "../output_video/cam1.mp4",
-    "../output_video/cam2.mp4",
-    "../output_video/cam3.mp4",
+    "output_video/cam1.mp4",
+    "output_video/cam2.mp4",
+    "output_video/cam3.mp4",
 ]
-MODEL_PATH = "runs/detect/train/weights/best.pt"
+MODEL_PATH = "runs/detect/train2/weights/best.pt"
 
 WINDOW_NAME = "3-View | Combo Logic (FAST MODE)"
 PANEL_W, PANEL_H = 420, 280  # smaller panels -> faster drawing

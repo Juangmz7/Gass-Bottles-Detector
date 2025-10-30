@@ -6,6 +6,9 @@ def extract_clip(input_path: str, output_path: str, start_time: int, duration: i
     if not os.path.exists(input_path):
         raise FileNotFoundError(f"Video not found: {input_path}")
     
+    # ensure output folder exists
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+
     cap = cv2.VideoCapture(input_path)
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open video: {input_path}")
@@ -14,7 +17,12 @@ def extract_clip(input_path: str, output_path: str, start_time: int, duration: i
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    out = cv2.VideoWriter(output_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (width, height))
+    # use a Windows-friendly codec
+    fourcc = cv2.VideoWriter_fourcc(*'XVID')
+    out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+
+    if not out.isOpened():
+        raise RuntimeError(f"Cannot open VideoWriter for output: {output_path}")
 
     start_frame = int(start_time * fps)
     end_frame = int((start_time + duration) * fps)
@@ -32,32 +40,32 @@ def extract_clip(input_path: str, output_path: str, start_time: int, duration: i
     out.release()
 
     abs_output_path = os.path.abspath(output_path)
-    print(f"Done! New video saved at: {abs_output_path}")
+    print(f"✅ Done! New video saved at: {abs_output_path}")
 
 
 def main():
-    # List of input videos
-    # Paths to the input videos which has been tested
+    # List of input videos (adjust paths if needed)
     base_input = [
-        "../videos/14_55_back_left_cropped.mp4",
-        "../videos/14_55_front_cropped.mp4",
-        "../videos/14_55_top_cropped.mp4",
+        "videos/14_55_back_left_cropped.mp4",
+        "videos/14_55_front_cropped.mp4",
+        "videos/14_55_top_cropped.mp4",
     ]
 
-    base_output = "../output_video/cam{}.mp4"
-    duration = 20  # seconds
+    # Output path inside project folder
+    base_output = "output_video/cam{}.mp4"
+    duration = 40  # seconds
 
-    # List of videos with their custom start times
+    # Videos with their custom start times
     videos = [
         {"id": 1, "start_time": 3},
         {"id": 2, "start_time": 1},
         {"id": 3, "start_time": 5},
     ]
 
-    # Process all videos in a loop
+    # Process all videos
     for v in videos:
         try:
-            input_path = base_input[v["id"] - 1]  # access the correct path from list
+            input_path = base_input[v["id"] - 1]  # pick correct input
             output_path = base_output.format(v["id"])
             print(f"Processing Video{v['id']} -> cam{v['id']}.mp4")
             

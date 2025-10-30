@@ -19,3 +19,8 @@ def test_model(model_path, data_path):
 
     except Exception as e:
         print(f"An error occurred: {e}")
+
+if __name__ == "__main__":
+    model_path = "../runs/detect/train/weights/best.pt"
+    data_path = "dataset/images/val"
+    test_model(model_path, data_path)
