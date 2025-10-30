@@ -190,7 +190,6 @@ def main():
     print("[INFO] Press ESC to quit.")
 
     # Main loop to process video frames
-    # Main loop to process video frames
     while True:
         # Read frames from all video captures simultaneously
         ok, frames = zip(*[cap.read() for cap in caps])
@@ -263,11 +262,20 @@ def main():
                     # We found a match!
                     # Update the GasBottle object
                     bottle_to_update = trackers[ci][best_tid]
-                    bottle_to_update.update(
-                        center=(cx, cy),
-                        timestamp=current_time,
+                    # bottle_to_update.update(
+                    #     center=(cx, cy),
+                    #     timestamp=current_time,
+                    #     color=det['color']
+                    # )
+                    new_bottle = GasBottle(
+                        global_id=assigned_id,
+                        center=det['center'],
+                        timestamp_in=current_time,  # Log entry time
+                        cam_id=ci + 1,             # Use 1-based camera ID
                         color=det['color']
                     )
+                    check_and_add_global_bottle(global_bottles, new_bottle)
+
                     det['matched_id'] = best_tid
                     unmatched_tracker_ids.remove(best_tid)
 
@@ -289,6 +297,8 @@ def main():
                     )
                     trackers[ci][assigned_id] = new_bottle
                     # ==================================
+                    print(
+                        f"[INFO] New bottle detected: Cam {ci+1} | ID {assigned_id}")
 
                     det['matched_id'] = assigned_id  # Assign for drawing
                     check_and_add_global_bottle(global_bottles, new_bottle)
