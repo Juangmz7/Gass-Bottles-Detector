@@ -1,6 +1,9 @@
 import csv
 import cv2
 import numpy as np
+import sys
+
+from helper_classes import GlobalBottle
 
 def get_dominant_color(roi):
     """
@@ -92,3 +95,92 @@ def write_structured_data_to_csv(filepath, data, header, mode='w'):
         print(f"Error writing to file {filepath}: {e}")
     except Exception as e:
         print(f"An unexpected error occurred: {e}")
+
+
+def check_and_log_lost_bottles(global_bottles, final_output_filepath, MAX_AGE, csv_header):
+    """
+    Checks for lost bottles in the global tracking list.
+    A bottle is considered lost if all its instances are stale.
+    """
+    for gb in global_bottles:
+        if gb.is_stale(MAX_AGE):
+            print(
+                f"[INFO] GlobalBottle ID {gb.global_id} is lost. Logging data...")
+            for b in gb.get_all_instances():
+                print(f"  Age (frames not seen): {b.age} from Cam {b.cam_id}")
+            print(
+                f"[INFO] Logging lost bottle data for GlobalBottle ID {gb.global_id}...")
+            # Log the lost bottle's data
+            write_structured_data_to_csv(
+                final_output_filepath, [gb.get_global_log_data()], csv_header, mode='a')
+            # Remove the lost bottle from the global list
+            global_bottles.remove(gb)
+
+
+def print_live_global_bottles(global_bottles, prev_lines=0, initialized=[False], MAX_AGE=30):
+    """
+    Prints and updates the global bottle info in-place in the console
+    without overwriting previous log lines.
+    Returns the number of lines printed.
+    """
+    # ANSI control: move cursor up only if we've printed before
+    move_up = f"\033[{prev_lines}A" if (initialized[0] and prev_lines > 0) else ""
+    clear = "\033[J"
+
+    output_lines = []
+    output_lines.append("=== Global Bottles Info (Live) ===")
+
+    if not global_bottles:
+        output_lines.append("... (No bottles detected yet) ...")
+
+    active_count = 0
+    stale_count = 0
+
+    for gb in global_bottles:
+        try:
+            is_stale = gb.is_stale(MAX_AGE)
+            if is_stale:
+                stale_count += 1
+                status = "(STALE)"
+            else:
+                active_count += 1
+                status = "(Active)"
+        except AttributeError:
+            status = ""
+
+        output_lines.append(f"GlobalBottle ID {gb.global_id} {status}:")
+        for b in gb.get_all_instances():
+            output_lines.append(
+                f"  > Cam {b.cam_id} | ID {b.global_id} | Age: {b.age:2d}"
+            )
+
+    output_lines.append("==================================")
+    output_lines.append(
+        f"Active: {active_count} | Stale: {stale_count} | Total: {len(global_bottles)}"
+    )
+
+    output_str = "\n".join(output_lines)
+
+    # For the very first time, print with an extra newline separator
+    if not initialized[0]:
+        sys.stdout.write("\n" + output_str + "\n")
+        initialized[0] = True
+    else:
+        sys.stdout.write(move_up + clear + output_str + "\n")
+
+    sys.stdout.flush()
+    return len(output_lines) + 1
+
+def check_and_add_global_bottle(global_bottles, new_bottle):
+    """
+    Checks if a GlobalBottle with the same ID exists in the list.
+    If it does, adds the new GasBottle instance to it.
+    If not, creates a new GlobalBottle and adds it to the list.
+    """
+    for gb in global_bottles:
+        if gb.global_id == new_bottle.global_id:
+            gb.add_instance(new_bottle)
+            return
+    # If not found, create a new GlobalBottle
+    new_global_bottle = GlobalBottle(new_bottle)
+    global_bottles.append(new_global_bottle)
