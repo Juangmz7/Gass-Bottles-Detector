@@ -164,10 +164,10 @@ seen by different cameras).
         # We check if *any* instance is still active
         for bottle in self.instances.values():
             if bottle.age < max_age_threshold:
-                print(f"Bottle ID {self.global_id} is still active on camera {bottle.cam_id} with age {bottle.age}.")
+                # print(f"Bottle ID {self.global_id} is still active on camera {bottle.cam_id} with age {bottle.age}.")
                 return False  # Found one that's still "young", so not stale
 
-        print(f"Bottle ID {self.global_id} is stale across all cameras.")
+        # print(f"Bottle ID {self.global_id} is stale across all cameras.")
         # If we loop through all and none are young, it's stale
         return True
     
