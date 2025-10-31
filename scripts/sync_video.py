@@ -15,13 +15,13 @@ from datetime import datetime
 
 # Paths to the input video files
 VIDEO_PATHS = [
-    "../output_video/cam1.mp4",
-    "../output_video/cam2.mp4",
-    "../output_video/cam3.mp4",
+    "output_video/cam1.mp4",
+    "output_video/cam2.mp4",
+    "output_video/cam3.mp4",
 ]
 
 
-DETECTION_MODEL_NAME = "train4"
+DETECTION_MODEL_NAME = "train2"
 # Path to the trained YOLO model file
 MODEL_PATH = "runs/detect/" + DETECTION_MODEL_NAME + "/weights/best.pt"
 
