@@ -114,20 +114,19 @@ def check_and_log_lost_bottles(global_bottles, final_output_filepath):
     Checks for lost bottles in the global tracking list.
     A bottle is considered lost if all its instances are stale.
     """
-    print(global_bottles)
-    for gb in global_bottles:
-        if gb.is_stale(MAX_AGE):
-            print(
-                f"[INFO] GlobalBottle ID {gb.global_id} is lost. Logging data...")
-            for b in gb.get_all_instances():
-                print(f"  Age (frames not seen): {b.age} from Cam {b.cam_id}")
-            print(
-                f"[INFO] Logging lost bottle data for GlobalBottle ID {gb.global_id}...")
-            # Log the lost bottle's data
-            hf.write_structured_data_to_csv(
-                final_output_filepath, [gb.get_global_log_data()], csv_header, mode='a')
-            # Remove the lost bottle from the global list
-            global_bottles.remove(gb)
+    # for gb in global_bottles:
+    #     if gb.is_stale(MAX_AGE):
+    #         print(
+    #             f"[INFO] GlobalBottle ID {gb.global_id} is lost. Logging data...")
+    #         for b in gb.get_all_instances():
+    #             print(f"  Age (frames not seen): {b.age} from Cam {b.cam_id}")
+    #         print(
+    #             f"[INFO] Logging lost bottle data for GlobalBottle ID {gb.global_id}...")
+    #         # Log the lost bottle's data
+    #         hf.write_structured_data_to_csv(
+    #             final_output_filepath, [gb.get_global_log_data()], csv_header, mode='a')
+    #         # Remove the lost bottle from the global list
+    #         global_bottles.remove(gb)
 
 
 def draw_label(bg, x, y, txt, scale=0.7, thick=2, fg=(255, 255, 255), bgc=(0, 0, 0)):
@@ -190,6 +189,7 @@ def main():
     print("[INFO] Press ESC to quit.")
 
     # Main loop to process video frames
+    global_bottles = []
     while True:
         # Read frames from all video captures simultaneously
         ok, frames = zip(*[cap.read() for cap in caps])
@@ -206,7 +206,6 @@ def main():
         vis = []
 
         # unique bottles across all cameras
-        global_bottles = []
 
         # Process each camera frame
         for ci, frame in enumerate(panels):
@@ -258,26 +257,27 @@ def main():
                         best_dist = dist
                         best_tid = tid
 
-                if best_tid is not None:
-                    # We found a match!
-                    # Update the GasBottle object
-                    bottle_to_update = trackers[ci][best_tid]
-                    # bottle_to_update.update(
-                    #     center=(cx, cy),
-                    #     timestamp=current_time,
-                    #     color=det['color']
-                    # )
-                    new_bottle = GasBottle(
-                        global_id=assigned_id,
-                        center=det['center'],
-                        timestamp_in=current_time,  # Log entry time
-                        cam_id=ci + 1,             # Use 1-based camera ID
-                        color=det['color']
-                    )
-                    check_and_add_global_bottle(global_bottles, new_bottle)
+                    if best_tid is not None:
+                                    # We found a match!
+                                    
+                                    # 1. Get the existing GasBottle object
+                                    bottle_to_update = trackers[ci][best_tid]
+                                    
+                                    # 2. Update it with the new information
+                                    bottle_to_update.update(
+                                        center=det['center'],
+                                        timestamp=current_time,
+                                        color=det['color']
+                                    )
 
-                    det['matched_id'] = best_tid
-                    unmatched_tracker_ids.remove(best_tid)
+                                    # 3. Mark this detection as matched
+                                    det['matched_id'] = best_tid
+                                    
+                                    # 4. This tracker is matched, so remove it from the 'unmatched' list
+                                    if best_tid in unmatched_tracker_ids:
+                                        unmatched_tracker_ids.remove(best_tid) 
+
+                                    # --- DO NOT CREATE A NEW BOTTLE OR CALL check_and_add_global_bottle ---
 
             # 4. Handle unmatched detections (assign new IDs)
             for det in current_detections:
