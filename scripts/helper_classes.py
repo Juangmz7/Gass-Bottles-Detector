@@ -20,8 +20,11 @@ class GasBottle:
 
         # Store a *list* to track color history
         self.color_history = []
+        # Set a convenient "current" color attribute (may be "N/A")
+        self.color = "N/A"
         if color != "N/A":
             self.color_history.append(color)
+            self.color = color
 
     def set_global_id(self, new_id):
         """
@@ -41,6 +44,7 @@ class GasBottle:
 
         if color != "N/A":
             self.color_history.append(color)
+            self.color = color
 
     def increment_age(self):
         """
