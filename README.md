@@ -51,12 +51,14 @@ mAP50      ~0.97  -> Een waarde van 0.97 toont aan dat het model zowel nauwkeuri
 
 ## Scripts and tools
 
-Script                   | Purpose                                      |
------------------------- | -------------------------------------------- |
-scripts/train_model.py   | Trains the YOLOv8n model using `dataset.yaml` |
-scripts/test_model.py    | Runs detection on images or video clips      |
-scripts/video_cut.py     | Cuts long videos into short 20s test clips   |
-scripts/sync_video.py    | Detects from 3 different camera's showing and id per bottle |
+Script                          | Purpose                                      |
+------------------------        | -------------------------------------------- |
+scripts/train_model.py          | Trains the YOLOv8n model using `dataset.yaml`|
+scripts/test_model.py           | Runs detection on images or video clips      |
+scripts/train_classifier_too.py | Runs classification on images or video clips |
+scripts/video_cut.py            | Cuts long videos into short 20s test clips   |
+scripts/sync_video.py           | Detects from 3 different camera's showing and id per bottle |
+scripts/augmentation.py         | Transforms image for extra data to train your model |
 
 ### Required tools and libraries
 - Python 3.8+
@@ -65,9 +67,12 @@ scripts/sync_video.py    | Detects from 3 different camera's showing and id per 
   
 ---
 
-## How to run
-Train your model:
+## How to run 
+Train your detection model:
 python scripts/train_model.py
+
+Train your classifier model:
+python scripts/train_classifier_too.py
 
 Test your model:
 python scripts/test_model.py
