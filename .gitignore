@@ -221,5 +221,3 @@ runs/
 output_data/
 
 # Image Crops
-dataset_classification/
-dataset_raw/
