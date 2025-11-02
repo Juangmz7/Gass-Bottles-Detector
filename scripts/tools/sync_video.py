@@ -10,7 +10,9 @@ import csv
 import scripts.helpers.helper_functions as hf
 from scripts.helpers.helper_classes import GasBottle, GlobalBottle
 from datetime import datetime
-from scripts.helpers.classifier_helper import load_classifier, classify_roi_bgr
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 # --- CONFIGURATION ---
 VIDEO_PATHS = [

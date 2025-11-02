@@ -1,11 +1,14 @@
 from ultralytics import YOLO
 
-model = YOLO('yolov8n.pt')  # YOLOv8-nano pretrained
+base = 'yolov8n-cls.pt'
+model = YOLO(base)
 
 model.train(
-    data='../dataset_classification.yaml',  # path to YAML
-    epochs=10,
+    data=r'..\dataset\dataset_classification',  
+    task='classify',
+    epochs=5,
     imgsz=480,
     batch=16,
-    name='bottle_classifier_yolo2'
+    name='bottle_clf_yolo',
 )
+

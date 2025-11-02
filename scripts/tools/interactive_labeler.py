@@ -1,95 +1,53 @@
-# scripts/tools/interactive_labeler.py
+# scripts/tools/auto_labeler.py
 import os
 from pathlib import Path
-import shutil
 import csv
-import cv2
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-CROPS_DIR = ROOT / "dataset" / "crops"  # expects train/ and val/ inside
-OUT_DIR = ROOT / "data_keepreject"  # will create train/keep etc.
+RAW_DIR = ROOT / "dataset" / "unlabeled"           # folder with new images
+TRAIN_OK = ROOT / "dataset/dataset_classification/train/OK"
+TRAIN_NOK = ROOT / "dataset/dataset_classification/train/NOK"
+VAL_OK = ROOT / "dataset/dataset_classification/val/OK"
+VAL_NOK = ROOT / "dataset/dataset_classification/val/NOK"
 
-SPLITS = ["train", "val"]
-LABEL_CSV = ROOT / "dataset" / "crops_labels.csv"
+TO_LABEL_CSV = ROOT / "dataset/to_label.csv"
 
-# Load previously labeled map if exists
-labeled = {}
-if LABEL_CSV.exists():
-    with open(LABEL_CSV, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for r in reader:
-            labeled[r["filename"]] = r["label"]
+# Gather all existing labeled images
+labeled_paths = set()
+for folder in [TRAIN_OK, TRAIN_NOK, VAL_OK, VAL_NOK]:
+    if folder.exists():
+        labeled_paths.update({f.name for f in folder.iterdir() if f.suffix.lower() in [".jpg", ".png", ".jpeg"]})
 
+# Prepare CSV
+if not TO_LABEL_CSV.exists():
+    with open(TO_LABEL_CSV, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=["filename", "status"])
+        writer.writeheader()
 
-def make_output_folders():
-    for sp in SPLITS:
-        for cls in ["keep", "reject"]:
-            (OUT_DIR / sp / cls).mkdir(parents=True, exist_ok=True)
+# Process unlabeled images
+new_to_label = []
+if RAW_DIR.exists():
+    for img_file in sorted(RAW_DIR.iterdir()):
+        if img_file.suffix.lower() not in [".jpg", ".png", ".jpeg"]:
+            continue
+        if img_file.name in labeled_paths:
+            continue  # skip already labeled
 
+        new_to_label.append({"filename": img_file.name, "status": "unlabeled"})
 
-def label_split(split):
-    in_folder = CROPS_DIR / split
-    files = sorted([p for p in in_folder.iterdir() if p.suffix.lower() in [".jpg",".png",".jpeg"]])
-    total = len(files)
-    print(f"[INFO] {split}: {total} files. Keys: k=keep r=reject s=skip q=quit")
+        # Optional: copy to a folder for easy manual review
+        OUT_DIR = ROOT / "dataset/unlabeled_to_review"
+        OUT_DIR.mkdir(exist_ok=True, parents=True)
+        dest = OUT_DIR / img_file.name
+        if not dest.exists():
+            shutil.copy(img_file, dest)
 
-    with open(LABEL_CSV, "a", newline="", encoding="utf-8") as csvfile:
-        fieldnames = ["filename", "split", "label"]
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-        if csvfile.tell() == 0:
-            writer.writeheader()
+# Append new entries to CSV
+if new_to_label:
+    with open(TO_LABEL_CSV, "a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=["filename", "status"])
+        for row in new_to_label:
+            writer.writerow(row)
 
-        for i, p in enumerate(files):
-            fname = f"{split}/{p.name}"
-            if fname in labeled:
-                continue  # skip already labeled
-
-            img = cv2.imread(str(p))
-            if img is None:
-                continue
-            # Resize for display if very large
-            h, w = img.shape[:2]
-            max_w = 1000
-            if w > max_w:
-                scale = max_w / w
-                img = cv2.resize(img, (int(w*scale), int(h*scale)))
-
-            cv2.imshow("Labeler", img)
-            key = cv2.waitKey(0) & 0xFF
-            if key == ord('k'):
-                label = "keep"
-            elif key == ord('r'):
-                label = "reject"
-            elif key == ord('s'):
-                label = "skip"
-            elif key == ord('q'):
-                print("[INFO] Quit requested. Exiting.")
-                cv2.destroyAllWindows()
-                return
-            else:
-                print("[INFO] Unrecognized key. Use k/r/s/q.")
-                continue
-
-            print(f"[{i+1}/{total}] {p.name} -> {label}")
-            writer.writerow({"filename": p.name, "split": split, "label": label})
-            labeled[fname] = label
-
-            # Copy file to output folder (unless skip)
-            if label in ("keep", "reject"):
-                dest = OUT_DIR / split / label / p.name
-                if not dest.exists():
-                    shutil.copyfile(p, dest)
-
-    print(f"[INFO] Finished labeling split {split}")
-
-
-def main():
-    make_output_folders()
-    for sp in SPLITS:
-        label_split(sp)
-    cv2.destroyAllWindows()
-    print("[DONE] Labeling finished. CSV:", LABEL_CSV)
-
-
-if __name__ == "__main__":
-    main()
+print(f"[INFO] {len(new_to_label)} new images added to {TO_LABEL_CSV}")

@@ -1,250 +1,174 @@
-# helper_classes.py
+# scripts/helpers/helper_classes.py
 from datetime import datetime
+from typing import List
 
 
 class GasBottle:
     """
-    A class to store and manage the state of a single tracked gas bottle
-    on a *single camera*.
+    Represents a single tracked bottle on a single camera.
     """
 
-    def __init__(self, global_id, center, timestamp_in, cam_id, color):
-        self.unique_id = int(str(global_id) + str(cam_id))        # Unique identifier for this instance
-        self.set_global_id(global_id)                   # The ID assigned by the *camera's* tracker
-        self.cx, self.cy = center      # Current center point
-        self.timestamp_in = timestamp_in  # First time this object was seen
-        self.last_seen = timestamp_in  # The most recent time it was seen
-        # Frames since last seen (reset on update)
+    def __init__(self, global_id: int, center: tuple, timestamp_in: datetime, cam_id: int, color: str = "N/A"):
+        # camera-local global id (assigned per-camera)
+        self.global_id = int(global_id)
+        # unique id for the instance (compose for debugging if needed)
+        self.unique_id = int(f"{self.global_id}{cam_id}")
+        # coordinates
+        self.cx, self.cy = center
+        # time tracking
+        self.timestamp_in = timestamp_in
+        self.last_seen = timestamp_in
+        # age = frames since last seen (incremented externally)
         self.age = 0
-        self.cam_id = cam_id           # Which camera (e.g., 1, 2, or 3)
+        self.cam_id = int(cam_id)
 
-        # Store a *list* to track color history
-        self.color_history = []
-        # Set a convenient "current" color attribute (may be "N/A")
+        # color history + current color
+        self.color_history: List[str] = []
         self.color = "N/A"
-        if color != "N/A":
+        if color and color != "N/A":
             self.color_history.append(color)
             self.color = color
 
-    def set_global_id(self, new_id):
-        """
-        Sets a new ID for this gas bottle.
-        Useful if you want to reassign IDs.
-        """
-        self.global_id = new_id
+        # classifier fields
+        self.status = "keep"    # 'keep' or 'reject' (default keep)
+        self.pred_prob = 1.0    # classifier probability for status
 
-    def update(self, center, timestamp, color):
-        """
-        Called when a matching detection is found for this bottle.
-        Resets its age and updates its position, color, and last-seen time.
-        """
+    def update(self, center: tuple, timestamp: datetime, color: str = "N/A"):
+        """Called when a detection matches this bottle. Resets age and updates fields."""
         self.cx, self.cy = center
         self.last_seen = timestamp
-        self.age = 0  # Reset age on update
-
-        if color != "N/A":
+        self.age = 0
+        if color and color != "N/A":
             self.color_history.append(color)
             self.color = color
 
     def increment_age(self):
-        """
-        Called every frame that this bottle is *not* detected.
-        """
+        """Called for each frame the bottle was NOT seen."""
         self.age += 1
 
-    def get_all_detected_colors(self):
-        """
-        Returns a list of all colors detected for this bottle
-        during its lifetime on this camera.
-        """
-        return self.color_history
+    def get_all_detected_colors(self) -> List[str]:
+        return list(self.color_history)
 
-    def get_log_data(self):
-        """
-        Returns a dictionary formatted for the CSV output when the bottle "leaves".
-        This matches the 'hf.write_structured_data_to_csv' function.
-        """
-        # get_duration() is now internal. It returns a timedelta.
-        duration_timedelta = self.last_seen - self.timestamp_in
-        duration_seconds = duration_timedelta.total_seconds()
-
-        # Format timestamps to a readable string
-        ts_in = self.timestamp_in.strftime("%Y-%m-%d %H:%M:%S")
-        ts_out = self.last_seen.strftime("%Y-%m-%d %H:%M:%S")
-
+    def get_log_data(self) -> dict:
+        """Return a dictionary for CSV-log when bottle leaves (per-camera row)."""
+        duration_seconds = (self.last_seen - self.timestamp_in).total_seconds()
         return {
-            'ObjectID': f"Cam{self.cam_id}_ID{self.id}",  # Composite ID
-            'Timestamp_in': ts_in,
-            'Timestamp_out': ts_out,
-            'Duration': f"{duration_seconds:.2f}s",
-            'Detected_cams': self.cam_id,  # This object only knows about its own camera
-            'global_id': self.global_id,
-            'unique_id': self.unique_id,
+            "ObjectID": f"Cam{self.cam_id}_ID{self.global_id}",
+            "Timestamp_in": self.timestamp_in.strftime("%Y-%m-%d %H:%M:%S"),
+            "Timestamp_out": self.last_seen.strftime("%Y-%m-%d %H:%M:%S"),
+            "Duration": f"{duration_seconds:.2f}s",
+            "Detected_cams": str(self.cam_id),
+            "Color": self.color,
+            "Status": getattr(self, "status", "keep"),
+            "Pred_Prob": f"{getattr(self, 'pred_prob', 1.0):.3f}"
         }
 
-    def print_info(self):
-        """
-        Prints the current state of the gas bottle for debugging.
-        """
-        duration_timedelta = self.last_seen - self.timestamp_in
-        duration_seconds = duration_timedelta.total_seconds()
-
-        print(f"GasBottle ID: {self.id}")
-        print(f"  Position: ({self.cx}, {self.cy})")
-        print(f"  Timestamp In: {self.timestamp_in}")
-        print(f"  Last Seen: {self.last_seen}")
-        print(f"  Duration: {duration_seconds:.2f}s")
-        print(f"  Age (frames not seen): {self.age}")
-        print(f"  Color History: {self.color_history}")
-
-    # Unique gas bottle
+    def __repr__(self):
+        return f"<GasBottle Cam{self.cam_id}_ID{self.global_id} age={self.age} color={self.color} status={self.status}>"
 
 
 class GlobalBottle:
     """
-A class to store and manage multiple GasBottle instances that all
-share the same ID (i.e., they represent the same physical bottle
-seen by different cameras).
-"""
+    Represents a single physical bottle aggregated across cameras.
+    Holds multiple GasBottle instances (one per camera when applicable).
+    """
 
     def __init__(self, initial_bottle: GasBottle):
-        """
-        Creates a new GlobalBottle, using the first detected
-        GasBottle instance as its starting point.
-        """
-        self.global_id = initial_bottle.global_id  # The shared ID
-
-        # A dictionary to hold the individual instances, keyed by cam_id
-        # e.g., { 1: GasBottle(...), 2: GasBottle(...), 3: GasBottle(...) }
+        self.global_id = initial_bottle.global_id
         self.instances = {}
         self.add_instance(initial_bottle)
 
     def add_instance(self, bottle: GasBottle):
-        """
-        Adds a new GasBottle instance (e.g., from a new camera) to
-        this global object's tracking list.
-        """
         if bottle.global_id != self.global_id:
-            print(
-                f"Warning: Tried to add bottle with ID {bottle.global_id} to GlobalBottle with ID {self.global_id}")
+            print(f"[WARN] Tried to add bottle with ID {bottle.global_id} to GlobalBottle with ID {self.global_id}")
             return
-
         if bottle.cam_id not in self.instances:
             self.instances[bottle.cam_id] = bottle
         else:
-            print(
-                f"Warning: Bottle for camera {bottle.cam_id} already exists in GlobalBottle ID {self.global_id}")
+            # Replace existing instance if the new one is fresher
+            existing = self.instances[bottle.cam_id]
+            if bottle.last_seen >= existing.last_seen:
+                self.instances[bottle.cam_id] = bottle
 
-    def get_instance(self, cam_id) -> GasBottle | None:
-        """
-        Retrieves the specific GasBottle instance for a given camera ID,
-        or None if it doesn't exist.
-        """
+    def get_instance(self, cam_id: int):
         return self.instances.get(cam_id, None)
 
-    def get_dominant_color(self) -> str:
-        """
-        Calculates the most frequently seen color *across all*
-        camera instances, just as you requested.
-        """
-        # 1. Combine all color histories from all instances
-        combined_history = []
-        for bottle_instance in self.instances.values():
-            combined_history.extend(bottle_instance.get_all_detected_colors())
+    def get_all_instances(self):
+        return list(self.instances.values())
 
-        # 2. Find the most common color in the combined list
-        if not combined_history:
+    def get_dominant_color(self) -> str:
+        combined = []
+        for inst in self.instances.values():
+            combined.extend(inst.get_all_detected_colors())
+        if not combined:
             return "N/A"
         try:
-            return max(set(combined_history), key=combined_history.count)
+            return max(set(combined), key=combined.count)
         except Exception:
             return "N/A"
 
+    def get_global_timestamp_in(self) -> datetime:
+        insts = self.get_all_instances()
+        if not insts:
+            return None
+        return min(b.timestamp_in for b in insts)
+
+    def get_global_timestamp_out(self) -> datetime:
+        insts = self.get_all_instances()
+        if not insts:
+            return None
+        return max(b.last_seen for b in insts)
+
     def is_stale(self, max_age_threshold: int) -> bool:
         """
-        Checks if *all* instances of this bottle are older than the
-        threshold. Useful for knowing when to log and delete.
+        Returns True if ALL instances have age >= max_age_threshold (i.e. none are active),
+        meaning the global bottle can be considered 'gone' and safe to log & remove.
         """
-        # We check if *any* instance is still active
-        for bottle in self.instances.values():
-            if bottle.age < max_age_threshold:
-                # print(f"Bottle ID {self.global_id} is still active on camera {bottle.cam_id} with age {bottle.age}.")
-                return False  # Found one that's still "young", so not stale
-
-        # print(f"Bottle ID {self.global_id} is stale across all cameras.")
-        # If we loop through all and none are young, it's stale
+        if not self.instances:
+            return True
+        for b in self.instances.values():
+            if b.age < max_age_threshold:
+                return False
         return True
-    
+
     def get_detected_cams_str(self) -> str:
-        """
-        Returns a string listing all camera IDs that detected this bottle,
-        e.g., "1, 2, 3".
-        """
+        cams = sorted(self.instances.keys())
+        return ", ".join(str(c) for c in cams)
 
-        # Get a sorted list of all cameras that saw this bottle
-        cam_ids = sorted(list(self.instances.keys()))
-        detected_cams_str = ", ".join(str(cid) for cid in cam_ids)
-        return detected_cams_str
-    
-    def get_global_timestamp_in(self) -> datetime:
+    def get_global_status(self) -> str:
         """
-        Returns the earliest timestamp_in across all instances.
+        Aggregate status: if any instance is 'reject' return 'reject' (conservative).
         """
-        all_bottles = self.get_all_instances()
-        if not all_bottles:
-            print(f"Warning: No instances found for GlobalBottle ID {self.global_id} when trying to retrieve timestamp_in.")
-            return None  # Should not happen if used correctly
+        statuses = [getattr(b, "status", "keep") for b in self.instances.values()]
+        return "reject" if "reject" in statuses else "keep"
 
-        # Find the *earliest* "in" time
-        global_ts_in = min(b.timestamp_in for b in all_bottles)
-        return global_ts_in
-    
-    def get_global_timestamp_out(self) -> datetime:
+    def get_global_pred_prob(self) -> float:
         """
-        Returns the latest last_seen timestamp across all instances.
+        Max pred_prob across instances (so we record the most confident judgement).
         """
-        all_bottles = self.get_all_instances()
-        if not all_bottles:
-            print(f"Warning: No instances found for GlobalBottle ID {self.global_id} when trying to retrieve timestamp_out.")
-            return None  # Should not happen if used correctly
-
-        # Find the *latest* "out" time
-        global_ts_out = max(b.last_seen for b in all_bottles)
-        return global_ts_out
-    
-    def get_all_instances(self) -> list:
-        """
-        Returns a list of all GasBottle instances tracked by this GlobalBottle.
-        """
-        return list(self.instances.values())
+        probs = [getattr(b, "pred_prob", 0.0) for b in self.instances.values()]
+        return max(probs) if probs else 0.0
 
     def get_global_log_data(self) -> dict:
         """
-        Returns a single, combined dictionary formatted for the CSV output.
+        Single CSV row summarizing the global bottle across cams.
         """
-        all_bottles = self.get_all_instances()
-        if not all_bottles:
-            print(f"Warning: No instances found for GlobalBottle ID {self.global_id} when trying to retrieve log data.")
-            return {}  # Should not happen if used correctly
+        ts_in = self.get_global_timestamp_in()
+        ts_out = self.get_global_timestamp_out()
+        if ts_in is None or ts_out is None:
+            return {}
 
-        # Find the *earliest* "in" time and *latest* "out" time
-        global_ts_in = self.get_global_timestamp_in()
-        global_ts_out = self.get_global_timestamp_out()
-
-        duration_timedelta = global_ts_out - global_ts_in
-        duration_seconds = duration_timedelta.total_seconds()
-
-        ts_in_str = global_ts_in.strftime("%Y-%m-%d %H:%M:%S")
-        ts_out_str = global_ts_out.strftime("%Y-%m-%d %H:%M:%S")
-
-        
-
+        duration_seconds = (ts_out - ts_in).total_seconds()
         return {
-            # Use the shared global ID
-            'ObjectID': f"Global_ID_{self.global_id}",
-            'Timestamp_in': ts_in_str,
-            'Timestamp_out': ts_out_str,
-            'Duration': f"{duration_seconds:.2f}s",
-            'Detected_cams': self.get_detected_cams_str(),  # e.g., "1, 2, 3"
-            'Color': self.get_dominant_color()  # Uses the new combined method
+            "ObjectID": f"Global_ID_{self.global_id}",
+            "Timestamp_in": ts_in.strftime("%Y-%m-%d %H:%M:%S"),
+            "Timestamp_out": ts_out.strftime("%Y-%m-%d %H:%M:%S"),
+            "Duration": f"{duration_seconds:.2f}s",
+            "Detected_cams": self.get_detected_cams_str(),
+            "Color": self.get_dominant_color(),
+            "Status": self.get_global_status(),
+            "Pred_Prob": f"{self.get_global_pred_prob():.3f}"
         }
+
+    def __repr__(self):
+        return f"<GlobalBottle ID={self.global_id} cams={list(self.instances.keys())}>"
