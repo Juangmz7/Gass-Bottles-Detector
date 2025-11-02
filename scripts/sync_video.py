@@ -9,7 +9,7 @@ import csv
 import helper_functions as hf
 from helper_classes import GasBottle, GlobalBottle
 from datetime import datetime
-
+import sys  # <-- ADD THIS
 
 # --- CONFIGURATION ---
 
@@ -80,55 +80,6 @@ def letterbox(img, W, H, color=(0, 0, 0)):
     return canvas
 
 
-def check_and_add_global_bottle(global_bottles, new_bottle):
-    """
-    Checks if a GlobalBottle with the same ID exists in the list.
-    If it does, adds the new GasBottle instance to it.
-    If not, creates a new GlobalBottle and adds it to the list.
-    """
-    for gb in global_bottles:
-        if gb.global_id == new_bottle.global_id:
-            gb.add_instance(new_bottle)
-            print(f"[INFO] Added to existing GlobalBottle ID {gb.global_id}")
-            print_global_bottles(global_bottles)
-            return
-    # If not found, create a new GlobalBottle
-    new_global_bottle = GlobalBottle(new_bottle)
-    global_bottles.append(new_global_bottle)
-    print(f"[INFO] Created new GlobalBottle ID {new_global_bottle.global_id}")
-    print_global_bottles(global_bottles)
-
-
-def print_global_bottles(global_bottles):
-    """Prints information about all GlobalBottles for debugging."""
-    print("=== Global Bottles Info ===")
-    for gb in global_bottles:
-        print(f"GlobalBottle ID {gb.global_id}:")
-        for b in gb.get_all_instances():
-            print(f"  Cam {b.cam_id} | ID {b.global_id} | Age {b.age}")
-    print("===========================")
-
-
-def check_and_log_lost_bottles(global_bottles, final_output_filepath):
-    """
-    Checks for lost bottles in the global tracking list.
-    A bottle is considered lost if all its instances are stale.
-    """
-    # for gb in global_bottles:
-    #     if gb.is_stale(MAX_AGE):
-    #         print(
-    #             f"[INFO] GlobalBottle ID {gb.global_id} is lost. Logging data...")
-    #         for b in gb.get_all_instances():
-    #             print(f"  Age (frames not seen): {b.age} from Cam {b.cam_id}")
-    #         print(
-    #             f"[INFO] Logging lost bottle data for GlobalBottle ID {gb.global_id}...")
-    #         # Log the lost bottle's data
-    #         hf.write_structured_data_to_csv(
-    #             final_output_filepath, [gb.get_global_log_data()], csv_header, mode='a')
-    #         # Remove the lost bottle from the global list
-    #         global_bottles.remove(gb)
-
-
 def draw_label(bg, x, y, txt, scale=0.7, thick=2, fg=(255, 255, 255), bgc=(0, 0, 0)):
     """Draws a text label with a filled background on an image."""
     (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
@@ -155,6 +106,8 @@ def main():
     """Main function to run the video processing and tracking."""
     ensure_files()
 
+    os.system('')  # This enables ANSI escape codes in Windows terminals
+
     # Load the YOLO model
     model = YOLO(MODEL_PATH)
     model.to(device=YOLO_DEVICE)
@@ -174,6 +127,8 @@ def main():
 
     # NEW: Define a max age for trackers
     MAX_AGE = 30  # e.g., 30 frames
+
+    live_print_lines = 0
 
     # CSV Setup moved inside
     current_datetime = datetime.now().strftime("%Y-%m-%d_%Hh%Mm")
@@ -234,13 +189,11 @@ def main():
                     })
 
             # 2. Increment age of all existing trackers
-            #    And build a list of trackers to match against
             unmatched_tracker_ids = []
             # Use GasBottle object
             for tid, bottle in trackers[ci].items():
                 bottle.increment_age()  # Use class method
                 unmatched_tracker_ids.append(tid)
-                # print(f"Tracker {tid} age incremented to {bottle.age}") # Debug print
 
             # 3. Match new detections to existing trackers
             for i, det in enumerate(current_detections):
@@ -258,26 +211,26 @@ def main():
                         best_tid = tid
 
                     if best_tid is not None:
-                                    # We found a match!
-                                    
-                                    # 1. Get the existing GasBottle object
-                                    bottle_to_update = trackers[ci][best_tid]
-                                    
-                                    # 2. Update it with the new information
-                                    bottle_to_update.update(
-                                        center=det['center'],
-                                        timestamp=current_time,
-                                        color=det['color']
-                                    )
+                        # We found a match!
 
-                                    # 3. Mark this detection as matched
-                                    det['matched_id'] = best_tid
-                                    
-                                    # 4. This tracker is matched, so remove it from the 'unmatched' list
-                                    if best_tid in unmatched_tracker_ids:
-                                        unmatched_tracker_ids.remove(best_tid) 
+                        # 1. Get the existing GasBottle object
+                        bottle_to_update = trackers[ci][best_tid]
 
-                                    # --- DO NOT CREATE A NEW BOTTLE OR CALL check_and_add_global_bottle ---
+                        # 2. Update it with the new information
+                        bottle_to_update.update(
+                            center=det['center'],
+                            timestamp=current_time,
+                            color=det['color']
+                        )
+
+                        # 3. Mark this detection as matched
+                        det['matched_id'] = best_tid
+
+                        # 4. This tracker is matched, so remove it from the 'unmatched' list
+                        if best_tid in unmatched_tracker_ids:
+                            unmatched_tracker_ids.remove(best_tid)
+
+                        # --- DO NOT CREATE A NEW BOTTLE OR CALL check_and_add_global_bottle ---
 
             # 4. Handle unmatched detections (assign new IDs)
             for det in current_detections:
@@ -297,11 +250,9 @@ def main():
                     )
                     trackers[ci][assigned_id] = new_bottle
                     # ==================================
-                    print(
-                        f"[INFO] New bottle detected: Cam {ci+1} | ID {assigned_id}")
 
                     det['matched_id'] = assigned_id  # Assign for drawing
-                    check_and_add_global_bottle(global_bottles, new_bottle)
+                    hf.check_and_add_global_bottle(global_bottles, new_bottle)
 
             # 5. Handle unmatched trackers (remove if too old)
             for tid in unmatched_tracker_ids:
@@ -312,8 +263,6 @@ def main():
                     # 3. This tracker is officially lost, remove it
                     del trackers[ci][tid]
                     # ==================================
-
-            check_and_log_lost_bottles(global_bottles, final_output_filepath)
 
             # 6. Draw all *detected* objects from this frame
             for det in current_detections:
@@ -331,6 +280,10 @@ def main():
             # --- MODIFIED TRACKING LOGIC ENDS HERE ---
 
             vis.append(frame)
+        hf.check_and_log_lost_bottles(
+            global_bottles, final_output_filepath, MAX_AGE, csv_header)
+        live_print_lines = hf.print_live_global_bottles(
+            global_bottles, live_print_lines)
 
         # Concatenate the processed frames horizontally to create a grid
         grid = cv2.hconcat(vis)
