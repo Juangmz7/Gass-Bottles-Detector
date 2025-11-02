@@ -4,7 +4,7 @@ base = 'yolov8n-cls.pt'
 model = YOLO(base)
 
 model.train(
-    data=r'..\dataset\dataset_classification',  
+    data='../../dataset/dataset_classification',  
     task='classify',
     epochs=5,
     imgsz=480,
