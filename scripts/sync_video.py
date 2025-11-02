@@ -42,7 +42,7 @@ YOLO_CONF = 0.4
 DIST_THRESH = 100
 
 # --- OUTPUT CSV SETUP ---
-output_dir = "../output_data/"
+output_dir = "output_data/"
 csv_header = ["ObjectID", "Timestamp_in",
               "Timestamp_out", "Duration", "Detected_cams", "Color"]
 
@@ -107,6 +107,9 @@ def main():
     ensure_files()
 
     os.system('')  # This enables ANSI escape codes in Windows terminals
+
+    # Ensure output directory exists
+    os.makedirs(output_dir, exist_ok=True)
 
     # Load the YOLO model
     model = YOLO(MODEL_PATH)
