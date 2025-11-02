@@ -1,42 +1,39 @@
+# scripts/helpers/helper_functions.py
 import csv
 import cv2
 import numpy as np
 import sys
+from collections import Counter
+from datetime import datetime
+from typing import List, Dict, Any
 
-from scripts.helpers.helper_classes import GlobalBottle
-
+# --- Color detection (unchanged logic, robust to small ROIs) ---
 def get_dominant_color(roi):
     """
     Finds the dominant color in an image region (ROI) using K-Means
     and classifies it into a simple color name.
     """
     try:
+        if roi is None or roi.size == 0:
+            return "Unknown"
         # Reshape the ROI into a list of BGR pixels
         pixels = roi.reshape((-1, 3)).astype(np.float32)
 
-        # Define criteria and apply K-Means to find the single dominant color (K=1)
-        criteria = (cv2.TERM_CRITERIA_EPS +
-                    cv2.TERM_CRITERIA_MAX_ITER, 10, 1.0)
-        _, _, (center) = cv2.kmeans(pixels, 1, None,
-                                    criteria, 10, cv2.KMEANS_RANDOM_CENTERS)
+        # KMeans (K=1)
+        criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 10, 1.0)
+        _, _, (center) = cv2.kmeans(pixels, 1, None, criteria, 10, cv2.KMEANS_RANDOM_CENTERS)
 
-        # 'center' is the dominant BGR color
         dominant_bgr = center[0]
-
-        # Convert the dominant BGR to a 1x1 pixel image, then to HSV
         bgr_pixel = np.uint8([[dominant_bgr.astype(int)]])
         hsv_pixel = cv2.cvtColor(bgr_pixel, cv2.COLOR_BGR2HSV)[0][0]
-        h, s, v = hsv_pixel[0], hsv_pixel[1], hsv_pixel[2]
+        h, s, v = int(hsv_pixel[0]), int(hsv_pixel[1]), int(hsv_pixel[2])
 
-        # Define color name based on HSV thresholds
         if v < 50:
             return "Black"
         if s < 50 and v > 180:
             return "White"
         if s < 50:
             return "Gray"
-
-        # Hue ranges (OpenCV Hue is 0-179)
         if (h < 10) or (h > 165):
             return "Red"
         if h < 25:
@@ -49,75 +46,215 @@ def get_dominant_color(roi):
             return "Blue"
         if h < 145:
             return "Purple"
-        else:  # 145 - 165
-            return "Pink"
-
-    except Exception as e:
-        # Handle cases where ROI might be empty or K-Means fails
-        # print(f"Color detection error: {e}")
+        return "Pink"
+    except Exception:
         return "Unknown"
 
-import csv
 
-def write_structured_data_to_csv(filepath, data, header, mode='w'):
+# --- CSV writer (safe) ---
+def write_structured_data_to_csv(filepath: str, data: List[Dict[str, Any]], header: List[str], mode: str = 'w'):
     """
     Writes a list of dictionaries to a CSV file.
-    The header is only written when mode is 'w'.
-
-    Args:
-        filepath (str): The full path for the output CSV file.
-        data (list): A list of dictionaries. Each dictionary represents a row.
-        header (list): A list of strings for the CSV header (column titles).
-        mode (str): 'w' (write) or 'a' (append).
+    Header is written only when mode == 'w'.
     """
     try:
         with open(filepath, mode, newline='', encoding='utf-8') as csvfile:
-            # DictWriter is used because our data is a list of dictionaries.
             writer = csv.DictWriter(csvfile, fieldnames=header)
-
-            # --- THIS IS THE FIX ---
-            # 1. Only write the header row if we are in 'write' mode ('w').
-            #    This creates a new file or overwrites an old one.
-            #    If mode is 'a' (append), this is skipped.
             if mode == 'w':
                 writer.writeheader()
-            # --- END OF FIX ---
-
-            # 2. Write all the data rows.
-            #    If data is an empty list (like your first call), this does nothing.
-            #    If data has items, it appends them.
-            writer.writerows(data)
-
-        # This can be noisy, maybe remove it if it prints too much in the loop
-        # print(f"Successfully wrote data to '{filepath}'")
-
+            if data:
+                writer.writerows(data)
     except IOError as e:
-        print(f"Error writing to file {filepath}: {e}")
+        print(f"[ERROR] Error writing to file {filepath}: {e}")
     except Exception as e:
-        print(f"An unexpected error occurred: {e}")
+        print(f"[ERROR] Unexpected error writing CSV {filepath}: {e}")
 
 
-def check_and_log_lost_bottles(global_bottles, final_output_filepath, MAX_AGE, csv_header):
+# --- Utilities for datetime safety ---
+def _safe_dt(val):
+    """Return a datetime or None. Accepts datetime or string (ISO-like) or None."""
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val
+    try:
+        return datetime.fromisoformat(val)
+    except Exception:
+        try:
+            return datetime.strptime(str(val), "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return None
+
+
+# --- Aggregation & logging of GlobalBottle objects ---
+def aggregate_global_bottle_row(gb, now=None, pred_threshold=0.6) -> Dict[str, Any]:
     """
-    Checks for lost bottles in the global tracking list.
-    A bottle is considered lost if all its instances are stale.
+    Build a single CSV row summarizing a GlobalBottle instance `gb`.
+    Returns a dict with multiple fields including num_detections, first/last cams, color distribution.
     """
-    for gb in global_bottles:
-        if gb.is_stale(MAX_AGE):
-            print(
-                f"[INFO] GlobalBottle ID {gb.global_id} is lost. Logging data...")
-            for b in gb.get_all_instances():
-                print(f"  Age (frames not seen): {b.age} from Cam {b.cam_id}")
-            print(
-                f"[INFO] Logging lost bottle data for GlobalBottle ID {gb.global_id}...")
-            # Log the lost bottle's data
-            write_structured_data_to_csv(
-                final_output_filepath, [gb.get_global_log_data()], csv_header, mode='a')
-            # Remove the lost bottle from the global list
-            global_bottles.remove(gb)
+    now = now or datetime.now()
+    try:
+        instances = gb.get_all_instances()
+    except Exception:
+        # defensive fallback: if gb provides a different API, try to access attribute
+        instances = getattr(gb, "instances", []) or []
+
+    ts_in_list = []
+    ts_last_list = []
+    cams = []
+    colors = []
+    preds = []  # list of tuples (status, prob)
+
+    for b in instances:
+        # timestamp_in and last seen timestamp (timestamp) are commonly used names in your code
+        t_in = _safe_dt(getattr(b, "timestamp_in", None))
+        t_last = _safe_dt(getattr(b, "timestamp", None))
+        if t_in:
+            ts_in_list.append(t_in)
+        if t_last:
+            ts_last_list.append(t_last)
+        cam = getattr(b, "cam_id", None)
+        if cam is not None:
+            try:
+                cams.append(int(cam))
+            except Exception:
+                cams.append(cam)
+        col = getattr(b, "color", None)
+        if col:
+            colors.append(col)
+        st = getattr(b, "status", None)
+        prob = getattr(b, "pred_prob", None)
+        # fallback names
+        if prob is None:
+            prob = getattr(b, "prob", None) or getattr(b, "confidence", None)
+        try:
+            prob = float(prob) if prob is not None else None
+        except Exception:
+            prob = None
+        if st is not None or prob is not None:
+            preds.append((st or "unknown", prob or 0.0))
+
+    # If no timestamps present, use now for both (will lead to 0.00s)
+    if ts_in_list:
+        ts_in = min(ts_in_list)
+    else:
+        ts_in = now
+    if ts_last_list:
+        ts_last = max(ts_last_list)
+    else:
+        ts_last = ts_in
+
+    duration_s = (ts_last - ts_in).total_seconds()
+    duration_str = f"{duration_s:.2f}s"
+
+    detected_cams = ", ".join(str(x) for x in sorted(set(cams))) if cams else ""
+
+    # first/last cam (order by timestamp of each instance if available)
+    first_cam = ""
+    last_cam = ""
+    if instances:
+        # try to determine by timestamp
+        inst_sorted = sorted(
+            [( _safe_dt(getattr(b, "timestamp_in", None)) or _safe_dt(getattr(b, "timestamp", None)) or now, getattr(b, "cam_id", None)) for b in instances],
+            key=lambda x: x[0] or now
+        )
+        if inst_sorted:
+            first_cam = str(inst_sorted[0][1]) if inst_sorted[0][1] is not None else ""
+            last_cam = str(inst_sorted[-1][1]) if inst_sorted[-1][1] is not None else ""
+
+    # color majority and distribution
+    if colors:
+        c_counts = Counter(colors)
+        color_main = c_counts.most_common(1)[0][0]
+        color_counts = "; ".join([f"{k}:{v}" for k,v in c_counts.items()])
+    else:
+        color_main = "Unknown"
+        color_counts = ""
+
+    # status / pred_prob decision logic:
+    status = "unknown"
+    pred_prob = 0.0
+    if preds:
+        # prefer strong noks
+        nok_probs = [p for s,p in preds if str(s).lower() in ("nok","reject","1") and (p or 0.0) >= pred_threshold]
+        if nok_probs:
+            status = "nok"
+            pred_prob = max(nok_probs)
+        else:
+            # pick highest-confidence prediction
+            best = max(preds, key=lambda x: (x[1] or 0.0))
+            status = best[0] or "unknown"
+            pred_prob = best[1] or 0.0
+    else:
+        status = "keep"
+        pred_prob = 1.0
+
+    num_detections = len(instances)  # proxy (one instance entry per camera or per creation)
+
+    row = {
+        "ObjectID": f"Global_ID_{getattr(gb, 'global_id', 'NA')}",
+        "Timestamp_in": ts_in.strftime("%Y-%m-%d %H:%M:%S"),
+        "Timestamp_out": ts_last.strftime("%Y-%m-%d %H:%M:%S"),
+        "Duration": duration_str,
+        "Detected_cams": detected_cams,
+        "First_cam": first_cam,
+        "Last_cam": last_cam,
+        "Num_detections": num_detections,
+        "Color": color_main,
+        "Color_counts": color_counts,
+        "Status": status,
+        "Pred_Prob": f"{pred_prob:.3f}"
+    }
+    return row
 
 
+def check_and_log_lost_bottles(global_bottles: list, final_output_filepath: str, MAX_AGE: int, csv_header: list, now: datetime = None, pred_threshold: float = 0.6):
+    """
+    Scan global_bottles; for any that are stale (gb.is_stale(MAX_AGE)),
+    build an aggregated row and append to CSV, then remove from global_bottles.
+    """
+    now = now or datetime.now()
+    for gb in list(global_bottles):  # iterate copy because we remove items
+        try:
+            if gb.is_stale(MAX_AGE):
+                print(f"[INFO] GlobalBottle ID {gb.global_id} is stale; logging.")
+                row = aggregate_global_bottle_row(gb, now=now, pred_threshold=pred_threshold)
+                write_structured_data_to_csv(final_output_filepath, [row], csv_header, mode='a')
+                global_bottles.remove(gb)
+        except Exception as e:
+            print(f"[WARN] while checking GlobalBottle {getattr(gb, 'global_id', '?')}: {e}")
+
+
+def flush_and_log_all_global_bottles(global_bottles: list, final_output_filepath: str, csv_header: list, now: datetime = None, pred_threshold: float = 0.6):
+    """
+    At program exit, log all remaining global bottles (use current time as Timestamp_out)
+    and clear the list.
+    """
+    now = now or datetime.now()
+    for gb in list(global_bottles):
+        try:
+            row = aggregate_global_bottle_row(gb, now=now, pred_threshold=pred_threshold)
+            # override Timestamp_out to now
+            row["Timestamp_out"] = now.strftime("%Y-%m-%d %H:%M:%S")
+            ts_in = _safe_dt(row["Timestamp_in"])
+            duration_s = (now - ts_in).total_seconds() if ts_in else 0.0
+            row["Duration"] = f"{duration_s:.2f}s"
+            write_structured_data_to_csv(final_output_filepath, [row], csv_header, mode='a')
+        except Exception as e:
+            print(f"[WARN] while flushing GlobalBottle {getattr(gb,'global_id','?')}: {e}")
+        finally:
+            try:
+                global_bottles.remove(gb)
+            except Exception:
+                pass
+
+
+# --- Live console printing (safe) ---
 def print_live_global_bottles(global_bottles, prev_lines=0, initialized=None, MAX_AGE=30):
+    """
+    Prints and updates the global bottle info in-place in the console.
+    Returns the number of lines printed (for cursor movement).
+    """
     if initialized is None:
         initialized = [False]
 
@@ -142,95 +279,60 @@ def print_live_global_bottles(global_bottles, prev_lines=0, initialized=None, MA
             else:
                 active_count += 1
                 status = "(Active)"
-        except AttributeError:
+        except Exception:
             status = ""
 
         output_lines.append(f"GlobalBottle ID {gb.global_id} {status}:")
-        for b in gb.get_all_instances():
-            output_lines.append(
-                f"  > Cam {b.cam_id} | ID {b.global_id} | Age: {b.age:2d}"
-            )
+        for b in getattr(gb, "get_all_instances", lambda: [])():
+            # fallback safe reads
+            cam = getattr(b, "cam_id", "?")
+            age = getattr(b, "age", 0)
+            output_lines.append(f"  > Cam {cam} | Age: {age:2d}")
 
     output_lines.append("==================================")
-    output_lines.append(
-        f"Active: {active_count} | Stale: {stale_count} | Total: {len(global_bottles)}"
-    )
+    output_lines.append(f"Active: {active_count} | Stale: {stale_count} | Total: {len(global_bottles)}")
 
     output_str = "\n".join(output_lines)
-
-    # For the very first time, print with an extra newline separator
     if not initialized[0]:
         sys.stdout.write("\n" + output_str + "\n")
         initialized[0] = True
     else:
         sys.stdout.write(move_up + clear + output_str + "\n")
-
     sys.stdout.flush()
     return len(output_lines) + 1
 
+
+def check_and_add_global_bottle(global_bottles: list, new_bottle):
     """
-    Prints and updates the global bottle info in-place in the console
-    without overwriting previous log lines.
-    Returns the number of lines printed.
-    """
-    # ANSI control: move cursor up only if we've printed before
-    move_up = f"\033[{prev_lines}A" if (initialized[0] and prev_lines > 0) else ""
-    clear = "\033[J"
-
-    output_lines = []
-    output_lines.append("=== Global Bottles Info (Live) ===")
-
-    if not global_bottles:
-        output_lines.append("... (No bottles detected yet) ...")
-
-    active_count = 0
-    stale_count = 0
-
-    for gb in global_bottles:
-        try:
-            is_stale = gb.is_stale(MAX_AGE)
-            if is_stale:
-                stale_count += 1
-                status = "(STALE)"
-            else:
-                active_count += 1
-                status = "(Active)"
-        except AttributeError:
-            status = ""
-
-        output_lines.append(f"GlobalBottle ID {gb.global_id} {status}:")
-        for b in gb.get_all_instances():
-            output_lines.append(
-                f"  > Cam {b.cam_id} | ID {b.global_id} | Age: {b.age:2d}"
-            )
-
-    output_lines.append("==================================")
-    output_lines.append(
-        f"Active: {active_count} | Stale: {stale_count} | Total: {len(global_bottles)}"
-    )
-
-    output_str = "\n".join(output_lines)
-
-    # For the very first time, print with an extra newline separator
-    if not initialized[0]:
-        sys.stdout.write("\n" + output_str + "\n")
-        initialized[0] = True
-    else:
-        sys.stdout.write(move_up + clear + output_str + "\n")
-
-    sys.stdout.flush()
-    return len(output_lines) + 1
-
-def check_and_add_global_bottle(global_bottles, new_bottle):
-    """
-    Checks if a GlobalBottle with the same ID exists in the list.
-    If it does, adds the new GasBottle instance to it.
-    If not, creates a new GlobalBottle and adds it to the list.
+    Checks if a GlobalBottle with the same ID exists; if yes add instance; else create new GlobalBottle.
     """
     for gb in global_bottles:
-        if gb.global_id == new_bottle.global_id:
-            gb.add_instance(new_bottle)
+        if getattr(gb, "global_id", None) == getattr(new_bottle, "global_id", None):
+            try:
+                gb.add_instance(new_bottle)
+            except Exception:
+                # attempt append to instances attribute
+                if hasattr(gb, "instances"):
+                    try:
+                        gb.instances.append(new_bottle)
+                    except Exception:
+                        pass
             return
-    # If not found, create a new GlobalBottle
-    new_global_bottle = GlobalBottle(new_bottle)
+    # create new GlobalBottle robustly
+    try:
+        new_global_bottle = GlobalBottle(new_bottle)
+    except Exception:
+        # fallback fake aggregator if GlobalBottle not importable
+        class _SimpleGB:
+            def __init__(self, b):
+                self.global_id = getattr(b, "global_id", None)
+                self._instances = [b]
+            def add_instance(self, b):
+                self._instances.append(b)
+            def get_all_instances(self):
+                return self._instances
+            def is_stale(self, MAX_AGE):
+                # conservative: not stale
+                return False
+        new_global_bottle = _SimpleGB(new_bottle)
     global_bottles.append(new_global_bottle)

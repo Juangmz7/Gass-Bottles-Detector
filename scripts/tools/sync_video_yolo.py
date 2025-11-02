@@ -199,7 +199,7 @@ def main():
                     best_tid = None
                     for tid in candidate_ids:
                         b = trackers[ci][tid]
-                        dist = np.hypot(cx - b.cx, cy - b.cy)
+                        dist = np.hypot(cx - getattr(b, "cx", b.center[0]), cy - getattr(b, "cy", b.center[1]))
                         if dist < best_dist:
                             best_dist = dist
                             best_tid = tid
