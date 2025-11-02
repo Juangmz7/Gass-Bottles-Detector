@@ -1,0 +1,6 @@
+train: dataset/crops/train
+val:   dataset/crops/val
+
+names:
+  0: keep
+  1: reject

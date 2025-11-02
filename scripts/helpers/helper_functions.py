@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import sys
 
-from helper_classes import GlobalBottle
+from scripts.helpers.helper_classes import GlobalBottle
 
 def get_dominant_color(roi):
     """

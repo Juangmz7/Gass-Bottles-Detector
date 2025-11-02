@@ -7,10 +7,10 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 import csv
-import helper_functions as hf
-from helper_classes import GasBottle, GlobalBottle
+import scripts.helpers.helper_functions as hf
+from scripts.helpers.helper_classes import GasBottle, GlobalBottle
 from datetime import datetime
-from classifier_helper import load_classifier, classify_roi_bgr
+from scripts.helpers.classifier_helper import load_classifier, classify_roi_bgr
 
 # --- CONFIGURATION ---
 VIDEO_PATHS = [

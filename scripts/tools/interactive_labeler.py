@@ -1,4 +1,4 @@
-# scripts/interactive_labeler.py
+# scripts/tools/interactive_labeler.py
 import os
 from pathlib import Path
 import shutil
@@ -12,11 +12,6 @@ OUT_DIR = ROOT / "data_keepreject"  # will create train/keep etc.
 SPLITS = ["train", "val"]
 LABEL_CSV = ROOT / "dataset" / "crops_labels.csv"
 
-# Make output folders
-for sp in SPLITS:
-    for cls in ["keep", "reject"]:
-        (OUT_DIR / sp / cls).mkdir(parents=True, exist_ok=True)
-
 # Load previously labeled map if exists
 labeled = {}
 if LABEL_CSV.exists():
@@ -24,6 +19,13 @@ if LABEL_CSV.exists():
         reader = csv.DictReader(f)
         for r in reader:
             labeled[r["filename"]] = r["label"]
+
+
+def make_output_folders():
+    for sp in SPLITS:
+        for cls in ["keep", "reject"]:
+            (OUT_DIR / sp / cls).mkdir(parents=True, exist_ok=True)
+
 
 def label_split(split):
     in_folder = CROPS_DIR / split
@@ -80,8 +82,14 @@ def label_split(split):
 
     print(f"[INFO] Finished labeling split {split}")
 
-if __name__ == "__main__":
+
+def main():
+    make_output_folders()
     for sp in SPLITS:
         label_split(sp)
     cv2.destroyAllWindows()
     print("[DONE] Labeling finished. CSV:", LABEL_CSV)
+
+
+if __name__ == "__main__":
+    main()
