@@ -221,5 +221,5 @@ runs/
 output_data/
 
 # Image Crops
-crops/
-data_keepreject/
+dataset_classification/
+dataset_raw/

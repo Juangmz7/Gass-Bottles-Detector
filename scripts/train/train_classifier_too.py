@@ -1,16 +1,11 @@
-import os
 from ultralytics import YOLO
 
-# Absolute path to dataset YAML
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-DATA_YAML = os.path.join(PROJECT_ROOT, "dataset_classifier.yaml")
-
-model = YOLO('yolov8n.pt')
+model = YOLO('yolov8n.pt')  # YOLOv8-nano pretrained
 
 model.train(
-    data=DATA_YAML,
-    epochs=5,
+    data='../dataset_classification.yaml',  # path to YAML
+    epochs=10,
     imgsz=480,
     batch=16,
-    name='bgr_classifier_yolo2'
+    name='bottle_classifier_yolo2'
 )
