@@ -1,0 +1,6 @@
+train: dataset/dataset_classification/train
+val:   dataset/dataset_classification/val
+
+names:
+  0: ok
+  1: nok

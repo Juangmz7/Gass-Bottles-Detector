@@ -216,3 +216,10 @@ output_video/
 *.mp4
 runs/
 *.cache
+
+# Output data
+output_data/
+
+# Image Crops
+dataset_classification/
+dataset_raw/
