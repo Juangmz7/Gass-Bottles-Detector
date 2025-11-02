@@ -219,3 +219,6 @@ runs/
 
 # Output data
 output_data/
+
+# Image Crops
+crops/

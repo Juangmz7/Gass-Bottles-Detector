@@ -1,0 +1,14 @@
+filename,split,label
+13_32_id_x17_front_1__box0__cls17.jpg,train,keep
+14_32_back_left_id_143_14094__box0__cls0.jpg,train,keep
+14_32_back_left_id_143_14094__box1__cls0.jpg,train,keep
+14_32_back_left_id_76_7488__box0__cls0.jpg,train,keep
+14_32_back_left_id_76_7488__box1__cls0.jpg,train,reject
+14_32_back_right_id_76_7488__box0__cls0.jpg,train,reject
+14_32_front_id_143_14076__box0__cls0.jpg,train,keep
+14_32_front_id_76_7524__box0__cls0.jpg,train,reject
+14_55_back_left_cropped_1050__box0__cls0.jpg,train,keep
+14_55_back_left_cropped_1125__box0__cls0.jpg,train,keep
+14_55_back_left_cropped_1200__box0__cls0.jpg,train,keep
+14_55_back_left_cropped_1200__box1__cls0.jpg,train,keep
+14_55_back_left_cropped_1275__box0__cls0.jpg,train,keep
