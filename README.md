@@ -23,7 +23,7 @@ The main functional requirements are:
 - Check the if the tarra weight is ok
 - Decide if the bottle is “OK” or “NOK”
 
----
+--- 
 
 ## General architecture of our algorithm
 1. Image/Video Capture – multiple cameras record bottles moving on a conveyor.
