@@ -16,13 +16,13 @@ from scripts.helpers.helper_classes import GasBottle, GlobalBottle
 
 # ================= CONFIG =================
 VIDEO_PATHS = [
-    "output_video/cam1.mp4",
-    "output_video/cam2.mp4",
-    "output_video/cam3.mp4",
+    "./output_video/cam1.mp4",
+    "./output_video/cam2.mp4",
+    "./output_video/cam3.mp4",
 ]
 
-DETECTION_MODEL_NAME = "train2"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo4"
+DETECTION_MODEL_NAME = "train4"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general2"
 YOLO_MODEL_PATH = f"runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
 CLS_PATH = f"runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 
