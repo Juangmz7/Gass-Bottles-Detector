@@ -1,0 +1,10 @@
+# dataset_classification_nok_detailed.yaml
+train: dataset/dataset_classification/train
+val:   dataset/dataset_classification/val
+
+names:
+  0: ok
+  1: dirty
+  2: damaged
+  3: old_model
+  4: other

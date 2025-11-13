@@ -119,6 +119,15 @@ class LabelApp:
 
         self.display_image()
 
+    def count_remaining(self):
+        """Return how many files in files_with_split are not yet labeled."""
+        remaining = 0
+        for p, split in self.files_with_split:
+            key = f"{split}/{p.name}"
+            if key not in labels:
+                remaining += 1
+        return remaining
+
     def display_image(self):
         if self.index < 0:
             self.index = 0
@@ -143,7 +152,11 @@ class LabelApp:
         self.canvas.create_image(max_w // 2, max_h // 2, image=self.photo)
         key = f"{split}/{path.name}"
         label = labels.get(key, "<unlabeled>")
-        self.status_var.set(f"{self.index + 1}/{self.total} — split:{split} — {path.name} — label: {label}")
+        remaining = self.count_remaining()
+        # update status with remaining count
+        self.status_var.set(f"{self.index + 1}/{self.total} — remaining:{remaining} — split:{split} — {path.name} — label: {label}")
+        # also update window title briefly to show remaining
+        self.master.title(f"Label NOK images — remaining: {remaining} — keys 1-4, ← prev, → next, u undo, s save")
 
     def assign(self, label):
         path = self.current_path
