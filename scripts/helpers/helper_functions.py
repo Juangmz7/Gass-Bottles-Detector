@@ -216,6 +216,10 @@ def check_and_log_lost_bottles(global_bottles: List[GlobalBottle], csv_filepath:
             if gb.is_stale(max_age):
                 row = gb.get_global_log_data()
                 write_structured_data_to_csv(csv_filepath, [row], header, mode='a')
+                for instance in gb.get_all_instances():
+                    print("--------------------------------------------------------------------")
+                    print(instance.detected_text)
+                    print("--------------------------------------------------------------------")
                 global_bottles.remove(gb)
         except Exception as e:
             print(f"[WARN] Logging failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")

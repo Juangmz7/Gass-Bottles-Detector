@@ -331,9 +331,17 @@ def main():
                 except pyqueue.Empty:
                     pass
 
-                # Attach OCR result
+                # Attach OCR result and link to GasBottle
                 for det in current_detections:
-                    det["ocr_chars"] = ocr_results.get(det["det_key"]) or 0
+                    text_result = ocr_results.get(det["det_key"])
+                    det["ocr_chars"] = len(str(text_result)) if text_result else 0
+
+                    # link text to the GasBottle object
+                    if det["matched_id"] is not None and text_result:
+                        bottle_obj = trackers[ci].get(det["matched_id"])
+                        if bottle_obj:
+                            bottle_obj.add_detected_text(str(text_result))
+
 
                 # Tracking
                 matched_ids = set()

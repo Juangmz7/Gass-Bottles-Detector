@@ -21,6 +21,7 @@ class GasBottle:
         # age = frames since last seen (incremented externally)
         self.age = 0
         self.cam_id = int(cam_id)
+        self.detected_text = ""
 
         # color history + current color
         self.color_history: List[str] = []
@@ -41,6 +42,10 @@ class GasBottle:
         if color and color != "N/A":
             self.color_history.append(color)
             self.color = color
+
+    def add_detected_text(self, text: str):
+        """Append detected OCR text for this bottle."""
+        self.detected_text += text + ","
 
     def increment_age(self):
         """Called for each frame the bottle was NOT seen."""
