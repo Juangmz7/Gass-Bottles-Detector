@@ -1,7 +1,8 @@
 """
 Merged: detection + classifier + optional OCR + CSV logging + per-camera + global aggregation.
 
-OCR can be disabled to reduce CPU/GPU load on slow machines.
+This version runs OCR in parallel using multiprocessing worker processes so
+the main detection loop doesn't block and we can use multiple CPU cores.
 
 Notes:
 - Place this file in your repo (run from project root recommended).
@@ -15,6 +16,13 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 from datetime import datetime
+import multiprocessing as mp
+import time
+import re
+import queue as pyqueue  # for exception names in main process
+import warnings
+warnings.filterwarnings("ignore", message=".*pin_memory.*")
+
 
 # ===== Fix module import =====
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,23 +32,22 @@ sys.path.insert(0, str(ROOT))
 import scripts.helpers.helper_functions as hf
 from scripts.helpers.helper_classes import GasBottle, GlobalBottle
 
-# OCR helper (must exist in repo)
-from ocr_machine import initialize_reader, detect_and_draw_on_array, preprocess_for_ocr
+# OCR helper symbols (workers will import initialize_reader inside their process)
+from ocr_machine import detect_and_draw_on_array, preprocess_for_ocr  # worker will import initialize_reader itself
 
 # ================= CONFIG =================
 VIDEO_PATHS = [
-    "output_video/cam1.mp4",
-    "output_video/cam2.mp4",
-    "output_video/cam3.mp4",
+    "../output_video/cam1.mp4",
+    "../output_video/cam2.mp4",
+    "../output_video/cam3.mp4",
 ]
 
-DETECTION_MODEL_NAME = "train2"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo12"
-YOLO_MODEL_PATH = f"runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
-CLS_PATH = f"runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
+DETECTION_MODEL_NAME = "train4"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general2"
+YOLO_MODEL_PATH = f"../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
+CLS_PATH = f"../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 MODEL_PATH = YOLO_MODEL_PATH  # alias for legacy code
 
-# classifier / ocr sizes
 CLS_IMGSZ = 480
 CLS_BATCH = 1
 
@@ -56,21 +63,13 @@ output_dir = "output_data"
 os.makedirs(output_dir, exist_ok=True)
 os.makedirs(os.path.join(output_dir, "rejected_samples"), exist_ok=True)
 
-# <-- MODIFIED: This header matches the 6-column output from TAKE 1
 csv_header = [
     "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-    "Detected_cams", "Color"
+    "Detected_cams", "Color", "Year"
 ]
 
 # --- OCR toggle ---
-OCR_ENABLED = False  # Set True to enable OCR
-reader = None
-if OCR_ENABLED:
-    try:
-        reader = initialize_reader(lang_list=['en'], use_gpu=(YOLO_DEVICE != "cpu"))
-    except Exception as e:
-        print(f"[WARN] Could not initialize OCR reader: {e}")
-        reader = None
+OCR_ENABLED = True
 
 # ================= HELPERS =================
 def ensure_files():
@@ -111,22 +110,12 @@ def _probs_to_array(probs):
         if probs is None:
             return np.array([])
         if hasattr(probs, "cpu"):
-            try:
-                return np.asarray(probs.cpu().detach().numpy()).ravel().astype(float)
-            except Exception:
-                pass
+            return np.asarray(probs.cpu().detach().numpy()).ravel().astype(float)
         if hasattr(probs, "numpy"):
-            try:
-                return np.asarray(probs.numpy()).ravel().astype(float)
-            except Exception:
-                pass
-        try:
-            return np.asarray([float(x) for x in list(probs)]).ravel().astype(float)
-        except Exception:
-            pass
-    except Exception:
-        pass
-    return np.array([])
+            return np.asarray(probs.numpy()).ravel().astype(float)
+        return np.asarray([float(x) for x in list(probs)]).ravel().astype(float)
+    except:
+        return np.array([])
 
 def classify_roi_bgr(roi_bgr, clf_model, clf_names, imgsz=CLS_IMGSZ):
     try:
@@ -138,41 +127,98 @@ def classify_roi_bgr(roi_bgr, clf_model, clf_names, imgsz=CLS_IMGSZ):
     pred_idx = None
     pred_prob = None
     probs_obj = getattr(res, "probs", None)
+
     try:
         top1 = getattr(probs_obj, "top1", None)
         top1conf = getattr(probs_obj, "top1conf", None)
         if top1 is not None:
             pred_idx = int(top1.cpu().numpy()) if hasattr(top1, "cpu") else int(top1)
             pred_prob = float(top1conf) if top1conf is not None else 1.0
-    except Exception:
+    except:
         pass
-    if pred_idx is None or pred_prob is None:
+
+    if pred_idx is None:
         arr = _probs_to_array(probs_obj)
         if arr.size:
             pred_idx = int(np.argmax(arr))
             pred_prob = float(np.max(arr))
-    if pred_idx is None:
-        pred_idx, pred_prob = 0, 0.0
+        else:
+            pred_idx, pred_prob = 0, 0.0
 
     try:
-        if hasattr(clf_model, "model") and hasattr(clf_model.model, "names"):
-            names = clf_model.model.names
-            pred_name = names.get(pred_idx, str(pred_idx)) if isinstance(names, dict) else names[pred_idx]
-        elif hasattr(clf_model, "names"):
-            pred_name = clf_model.names[pred_idx]
-        else:
-            pred_name = str(pred_idx)
-    except Exception:
+        names = clf_model.model.names if hasattr(clf_model, "model") else clf_model.names
+        pred_name = names.get(pred_idx, str(pred_idx)) if isinstance(names, dict) else names[pred_idx]
+    except:
         pred_name = str(pred_idx)
 
     return pred_name, float(pred_prob), int(pred_idx)
 
+# ==== OCR / PARSING HELPERS ====
+def extract_year(text):
+    """Extract the first 4-digit number from OCR text. Return int or None."""
+    if not text:
+        return None
+    m = re.search(r"(\d{4})", str(text))
+    return int(m.group(1)) if m else None
+
+# ================= OCR WORKER (multiprocessing) =================
+def ocr_process_worker(input_queue, output_queue):
+    """
+    Worker process: loads OCR reader locally and consumes (det_key, roi_small)
+    and outputs (det_key, year).
+    """
+    # import inside worker to avoid pickling issues
+    try:
+        from ocr_machine import initialize_reader
+    except Exception as e:
+        print(f"[OCR worker] failed to import initialize_reader: {e}")
+        return
+
+    try:
+        # Worker should not use GPU by default to allow multiple processes; change if desired.
+        reader = initialize_reader(lang_list=['en'], use_gpu=False)
+    except Exception as e:
+        print(f"[OCR worker] failed to initialize reader: {e}")
+        reader = None
+
+    while True:
+        task = input_queue.get()
+        if task == "STOP":
+            break
+        det_key, roi_small = task
+
+        year = None
+        try:
+            if reader is not None and roi_small is not None:
+                # Try OCR; detect_and_draw_on_array returns text (or similar) in your code
+                try:
+                    ocr_raw = detect_and_draw_on_array(roi_small, reader, min_confidence=0.3)
+                except Exception:
+                    # fallback with preprocess
+                    try:
+                        pre = preprocess_for_ocr(roi_small)
+                        ocr_raw = detect_and_draw_on_array(pre, reader, min_confidence=0.3)
+                    except Exception:
+                        ocr_raw = ""
+                year = extract_year(ocr_raw)
+        except Exception:
+            year = None
+
+        # send result
+        output_queue.put((det_key, year))
+
 # ================= MAIN =================
 def main():
     ensure_files()
-    os.system('')  # enable ANSI on Windows
+    os.system('')
 
-    # load models
+    # Use spawn to be safer across platforms (esp. Windows)
+    try:
+        mp.set_start_method("spawn", force=True)
+    except RuntimeError:
+        # if start method already set, ignore
+        pass
+
     print(f"[INFO] Loading detector from: {MODEL_PATH}")
     yolo_model = YOLO(MODEL_PATH)
     yolo_model.to(device=YOLO_DEVICE)
@@ -183,44 +229,57 @@ def main():
     try:
         clf_model = YOLO(str(CLS_PATH))
         clf_model.to(device=YOLO_DEVICE)
-        clf_classes = getattr(clf_model, "model", getattr(clf_model, "names", {})).names if hasattr(clf_model, "model") else getattr(clf_model, "names", {})
+        clf_classes = getattr(clf_model.model, "names", {})
     except Exception as e:
         print(f"[WARN] Could not load classifier model: {e}")
         clf_model = None
-
-    if clf_model is not None:
-        try:
-            dummy = np.zeros((CLS_IMGSZ, CLS_IMGSZ, 3), dtype=np.uint8)
-            clf_model.predict(source=dummy, imgsz=CLS_IMGSZ, batch=1, verbose=False)
-        except Exception:
-            pass
 
     caps = [cv2.VideoCapture(p) for p in VIDEO_PATHS]
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(WINDOW_NAME, PANEL_W * len(VIDEO_PATHS), PANEL_H)
 
+    # tracking containers
     trackers = [{} for _ in VIDEO_PATHS]
     next_id = [1] * len(VIDEO_PATHS)
     live_prev_lines = 0
     ts = datetime.now().strftime("%Y-%m-%d_%Hh%Mm")
     final_output_filepath = os.path.join(output_dir, f'M{DETECTION_MODEL_NAME}_{ts}.csv')
-    
-    # This call now uses the 6-column header
     hf.write_structured_data_to_csv(final_output_filepath, [], csv_header, mode='w')
-    print(f"[INFO] Logging data to: {final_output_filepath}")
-    print("[INFO] Press ESC to quit.")
 
     global_bottles = []
     initialized_console = [False]
 
+    # OCR config
+    OCR_INTERVAL = 0.4  # seconds between OCR submissions per camera
+    ROI_DOWNSCALE = 0.4
+    last_ocr_time = [0.0] * len(VIDEO_PATHS)
+
+    # Multiprocessing queues & workers
+    ocr_input_q = mp.Queue(maxsize=128)
+    ocr_output_q = mp.Queue(maxsize=256)
+
+    # number of OCR workers: use cpu_count()-1 but at least 1
+    OCR_WORKERS = max(1, mp.cpu_count() - 1)
+    workers = []
+    if OCR_ENABLED:
+        for _ in range(OCR_WORKERS):
+            p = mp.Process(target=ocr_process_worker, args=(ocr_input_q, ocr_output_q))
+            p.daemon = True
+            p.start()
+            workers.append(p)
+        print(f"[INFO] Started {len(workers)} OCR worker processes.")
+
+    ocr_results = {}  # det_key -> year
+
     try:
         while True:
-            ok, frames = zip(*[cap.read() for cap in caps])
+            ok, raw_frames = zip(*[cap.read() for cap in caps])
             if not all(ok):
                 break
-            current_time = datetime.now()
-            panels = [letterbox(f, PANEL_W, PANEL_H) for f in frames]
+
+            panels = [letterbox(f, PANEL_W, PANEL_H) for f in raw_frames]
             vis = []
+            current_time = datetime.now()
 
             for ci, frame in enumerate(panels):
                 result = yolo_model.predict(source=frame, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)[0]
@@ -228,33 +287,64 @@ def main():
 
                 if result.boxes is not None and len(result.boxes) > 0:
                     boxes = result.boxes.xyxy.cpu().numpy()
+
                     for box in boxes:
                         x1, y1, x2, y2 = map(int, box)
                         x1, y1 = max(0, x1), max(0, y1)
                         x2, y2 = min(frame.shape[1]-1, x2), min(frame.shape[0]-1, y2)
-                        roi = frame[y1:y2, x1:x2] if (y2>y1 and x2>y1) else None
+
+                        # map panel coords -> raw frame coords
+                        raw = raw_frames[ci]
+                        h_ratio = raw.shape[0] / PANEL_H
+                        w_ratio = raw.shape[1] / PANEL_W
+                        rx1 = int(x1 * w_ratio)
+                        ry1 = int(y1 * h_ratio)
+                        rx2 = int(x2 * w_ratio)
+                        ry2 = int(y2 * h_ratio)
+
+                        roi = raw[ry1:ry2, rx1:rx2] if ry2>ry1 and rx2>rx1 else None
+
                         color_name = hf.get_dominant_color(roi) if roi is not None else "N/A"
 
-                        # defaults
                         pred_name, pred_prob, pred_idx = "keep", 1.0, 0
                         ocr_chars = 0
+
+                        # deterministic key for this detection
+                        cx = int((x1 + x2) / 2.0)
+                        cy = int((y1 + y2) / 2.0)
+                        det_key = f"{ci}_{cx}_{cy}"
 
                         if roi is not None:
                             if clf_model is not None:
                                 try:
                                     pred_name, pred_prob, pred_idx = classify_roi_bgr(roi, clf_model, clf_classes)
-                                except Exception as e:
-                                    print(f"[WARN] Classification failed: {e}")
+                                except Exception:
                                     pred_name, pred_prob, pred_idx = "keep", 1.0, 0
 
-                            if OCR_ENABLED and reader is not None:
+                            # Submit OCR task (respect per-camera cooldown)
+                            now_ts = time.time()
+                            if OCR_ENABLED and (now_ts - last_ocr_time[ci] > OCR_INTERVAL):
+                                # prepare small ROI
                                 try:
-                                    preprocessed = preprocess_for_ocr(roi)
-                                    ocr_chars = detect_and_draw_on_array(preprocessed, reader, min_confidence=0.0)
-                                except Exception as e:
-                                    print(f"[WARN] OCR failed: {e}")
-                                    ocr_chars = 0
+                                    h_roi, w_roi = roi.shape[:2]
+                                    if h_roi <= 0 or w_roi <= 0:
+                                        raise ValueError("invalid roi size")
+                                    new_w = max(16, int(w_roi * ROI_DOWNSCALE))
+                                    new_h = max(16, int(h_roi * ROI_DOWNSCALE))
+                                    roi_small = cv2.resize(roi, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                                except Exception:
+                                    roi_small = roi
 
+                                task = (det_key, roi_small)
+                                try:
+                                    ocr_input_q.put_nowait(task)
+                                    last_ocr_time[ci] = now_ts
+                                except Exception:
+                                    # queue full or other issue: skip this submission
+                                    pass
+
+                            # read any available OCR result for this det_key
+                            # first drain output queue (non-blocking)
                         current_detections.append({
                             "center": ((x1+x2)/2.0, (y1+y2)/2.0),
                             "box": (x1, y1, x2, y2),
@@ -262,10 +352,44 @@ def main():
                             "matched_id": None,
                             "prediction": pred_name,
                             "pred_prob": pred_prob,
-                            "ocr_chars": ocr_chars
+                            "ocr_chars": ocr_chars,
+                            "det_key": det_key
                         })
 
-                # --- Tracking & Matching ---
+                # Try to pull OCR outputs into ocr_results dict (non-blocking)
+                try:
+                    while True:
+                        dkey, year = ocr_output_q.get_nowait()
+                        ocr_results[dkey] = year
+                except pyqueue.Empty:
+                    pass
+                except Exception:
+                    # mp.Queue.get_nowait might raise different exceptions on platforms; ignore safe.
+                    pass
+
+                # Attach OCR result if available
+                for det in current_detections:
+                    k = det.get("det_key")
+                    if k and (k in ocr_results):
+                        det["ocr_chars"] = ocr_results.get(k) if ocr_results.get(k) is not None else 0
+                    else:
+                        det["ocr_chars"] = 0
+
+                # --- OCR → TRACKER LINKING ADDED ---
+                # If OCR yielded a year for a detection and that detection has been assigned a matched_id,
+                # attach the year to the corresponding GasBottle instance so it persists with the tracker.
+                for det in current_detections:
+                    year_val = det.get('ocr_chars')
+                    mid = det.get('matched_id')
+                    if year_val and mid is not None:
+                        try:
+                            bottle_obj = trackers[ci].get(mid)
+                            if bottle_obj is not None and hasattr(bottle_obj, 'add_ocr_year'):
+                                bottle_obj.add_ocr_year(year_val)
+                        except Exception:
+                            pass
+
+                # tracking (unchanged)
                 matched_ids = set()
                 candidate_ids = list(trackers[ci].keys())
                 for det in current_detections:
@@ -287,7 +411,7 @@ def main():
                         matched_ids.add(best_tid)
                         candidate_ids.remove(best_tid)
 
-                # unmatched -> new trackers
+                # new trackers
                 for det in current_detections:
                     if det["matched_id"] is None:
                         assigned_id = next_id[ci]
@@ -304,49 +428,56 @@ def main():
                         trackers[ci][assigned_id] = new_bottle
                         det["matched_id"] = assigned_id
                         hf.check_and_add_global_bottle(global_bottles, new_bottle)
-                        # <-- DELETED: No longer writing per-camera "enter" logs
-                        # hf.write_structured_data_to_csv(final_output_filepath, [new_bottle.get_log_data()], csv_header, mode='a')
 
-                # age removal -> log and delete
+                # aging
                 for tid in list(trackers[ci].keys()):
                     if tid not in matched_ids:
                         trackers[ci][tid].increment_age()
                 for tid in list(trackers[ci].keys()):
-                    b = trackers[ci][tid]
-                    if b.age > MAX_AGE:
-                        # <-- DELETED: All per-camera "exit" logging is removed.
-                        # We only log from the global list now.
+                    if trackers[ci][tid].age > MAX_AGE:
                         del trackers[ci][tid]
 
-                # draw overlay
+                # draw
                 for det in current_detections:
                     x1, y1, x2, y2 = det["box"]
-                    lid = det.get("matched_id", -1)
-                    status = det.get("prediction", "N/A")
-                    prob = det.get("pred_prob", 0.0)
-                    ocr_chars = det.get("ocr_chars", 0)
-                    label_text = f"ID {lid} | {det['color']} | {status} {prob:.2f} | OCR:{ocr_chars}"
+                    lid = det["matched_id"]
+                    label = f"ID {lid} | {det['color']} | {det['prediction']} {det['pred_prob']:.2f} | OCR:{det['ocr_chars']}"
                     cv2.rectangle(frame, (x1, y1), (x2, y2), (40,200,40), 2)
-                    draw_label(frame, x1, max(0, y1-6), label_text)
+                    draw_label(frame, x1, max(0, y1-6), label)
+
                 vis.append(frame)
-            
-            # <-- ADDED: This is the "TAKE 1" logic. 
-            # Check for stale global bottles *once per frame* and log them.
-            # Your helper function already hardcodes the 6-column header.
+
+            # global bottle logging
             hf.check_and_log_lost_bottles(global_bottles, final_output_filepath, MAX_AGE)
 
-            live_prev_lines = hf.print_live_global_bottles(global_bottles, prev_lines=live_prev_lines, initialized=initialized_console, MAX_AGE=MAX_AGE)
-            grid = cv2.hconcat(vis)
-            cv2.imshow(WINDOW_NAME, grid)
+            # live_prev_lines = hf.print_live_global_bottles(global_bottles, prev_lines=live_prev_lines, initialized=initialized_console, MAX_AGE=MAX_AGE)
+
+            # show combined panels
+            if vis:
+                grid = cv2.hconcat(vis)
+                cv2.imshow(WINDOW_NAME, grid)
+
             if (cv2.waitKey(1) & 0xFF) == 27:
                 print("[INFO] ESC pressed. Exiting...")
                 break
 
     finally:
+        # Stop OCR workers
+        if OCR_ENABLED:
+            try:
+                for _ in range(len(workers)):
+                    ocr_input_q.put("STOP")
+            except Exception:
+                pass
+            for p in workers:
+                try:
+                    p.join(timeout=2.0)
+                except Exception:
+                    pass
+
         for cap in caps:
             cap.release()
         cv2.destroyAllWindows()
-        # <-- MODIFIED: Removed csv_header argument, as your helper function doesn't take it.
         hf.flush_and_log_all_global_bottles(global_bottles, final_output_filepath)
         print("[INFO] Done.")
 
