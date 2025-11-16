@@ -138,6 +138,7 @@ class GlobalBottle:
     def get_global_status(self) -> str:
         """
         Aggregate status: if any instance is 'reject' return 'reject' (conservative).
+        (This is no longer used in CSV output but kept for internal logic if needed)
         """
         statuses = [getattr(b, "status", "keep") for b in self.instances.values()]
         return "reject" if "reject" in statuses else "keep"
@@ -145,6 +146,7 @@ class GlobalBottle:
     def get_global_pred_prob(self) -> float:
         """
         Max pred_prob across instances (so we record the most confident judgement).
+        (This is no longer used in CSV output but kept for internal logic if needed)
         """
         probs = [getattr(b, "pred_prob", 0.0) for b in self.instances.values()]
         return max(probs) if probs else 0.0
@@ -152,11 +154,15 @@ class GlobalBottle:
     def get_global_log_data(self) -> dict:
         """
         Single CSV row summarizing the global bottle across cams.
+        (MODIFIED: Matches TAKE 1's simpler 6-column output)
         """
         ts_in = self.get_global_timestamp_in()
         ts_out = self.get_global_timestamp_out()
         if ts_in is None or ts_out is None:
-            return {}
+            # Fallback if no timestamps (e.g., empty instances)
+            ts_in = datetime.now()
+            ts_out = ts_in
+            print(f"[WARN] GlobalBottle {self.global_id} had no timestamps for logging.")
 
         duration_seconds = (ts_out - ts_in).total_seconds()
         return {
@@ -166,8 +172,7 @@ class GlobalBottle:
             "Duration": f"{duration_seconds:.2f}s",
             "Detected_cams": self.get_detected_cams_str(),
             "Color": self.get_dominant_color(),
-            "Status": self.get_global_status(),
-            "Pred_Prob": f"{self.get_global_pred_prob():.3f}"
+            # "Status" and "Pred_Prob" are intentionally removed to match TAKE 1
         }
 
     def __repr__(self):

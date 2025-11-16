@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from datetime import datetime
 from typing import List, Dict, Any
+from scripts.helpers.helper_classes import GasBottle, GlobalBottle
 
 # --- Color detection (unchanged logic, robust to small ROIs) ---
 def get_dominant_color(roi):
@@ -53,10 +54,7 @@ def get_dominant_color(roi):
 
 # --- CSV writer (safe) ---
 def write_structured_data_to_csv(filepath: str, data: List[Dict[str, Any]], header: List[str], mode: str = 'w'):
-    """
-    Writes a list of dictionaries to a CSV file.
-    Header is written only when mode == 'w'.
-    """
+    """Writes a list of dicts to CSV; writes header only in 'w' mode."""
     try:
         with open(filepath, mode, newline='', encoding='utf-8') as csvfile:
             writer = csv.DictWriter(csvfile, fieldnames=header)
@@ -64,10 +62,8 @@ def write_structured_data_to_csv(filepath: str, data: List[Dict[str, Any]], head
                 writer.writeheader()
             if data:
                 writer.writerows(data)
-    except IOError as e:
-        print(f"[ERROR] Error writing to file {filepath}: {e}")
     except Exception as e:
-        print(f"[ERROR] Unexpected error writing CSV {filepath}: {e}")
+        print(f"[ERROR] Writing CSV failed: {e}")
 
 
 # --- Utilities for datetime safety ---
@@ -208,46 +204,49 @@ def aggregate_global_bottle_row(gb, now=None, pred_threshold=0.6) -> Dict[str, A
     return row
 
 
-def check_and_log_lost_bottles(global_bottles: list, final_output_filepath: str, MAX_AGE: int, csv_header: list, now: datetime = None, pred_threshold: float = 0.6):
+def check_and_log_lost_bottles(global_bottles: List[GlobalBottle], csv_filepath: str, max_age: int):
     """
-    Scan global_bottles; for any that are stale (gb.is_stale(MAX_AGE)),
-    build an aggregated row and append to CSV, then remove from global_bottles.
+    Checks all global bottles; if ALL instances of a bottle are older than max_age,
+    logs a single aggregated row to CSV and removes the bottle from tracking.
     """
-    now = now or datetime.now()
-    for gb in list(global_bottles):  # iterate copy because we remove items
+    header = ["ObjectID", "Timestamp_in", "Timestamp_out", "Duration", "Detected_cams", "Color"]
+
+    for gb in list(global_bottles):  # iterate copy since we remove
         try:
-            if gb.is_stale(MAX_AGE):
-                print(f"[INFO] GlobalBottle ID {gb.global_id} is stale; logging.")
-                row = aggregate_global_bottle_row(gb, now=now, pred_threshold=pred_threshold)
-                write_structured_data_to_csv(final_output_filepath, [row], csv_header, mode='a')
+            if gb.is_stale(max_age):
+                row = gb.get_global_log_data()
+                write_structured_data_to_csv(csv_filepath, [row], header, mode='a')
                 global_bottles.remove(gb)
         except Exception as e:
-            print(f"[WARN] while checking GlobalBottle {getattr(gb, 'global_id', '?')}: {e}")
+            print(f"[WARN] Logging failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")
 
 
-def flush_and_log_all_global_bottles(global_bottles: list, final_output_filepath: str, csv_header: list, now: datetime = None, pred_threshold: float = 0.6):
+def flush_and_log_all_global_bottles(global_bottles: List[GlobalBottle], csv_filepath: str):
     """
-    At program exit, log all remaining global bottles (use current time as Timestamp_out)
-    and clear the list.
+    Logs all remaining global bottles using current time as Timestamp_out.
+    Clears the global_bottles list afterward.
     """
-    now = now or datetime.now()
+    header = ["ObjectID", "Timestamp_in", "Timestamp_out", "Duration", "Detected_cams", "Color"]
+    now = datetime.now()
+
     for gb in list(global_bottles):
         try:
-            row = aggregate_global_bottle_row(gb, now=now, pred_threshold=pred_threshold)
-            # override Timestamp_out to now
+            row = gb.get_global_log_data()
+            # Override Timestamp_out with current time
             row["Timestamp_out"] = now.strftime("%Y-%m-%d %H:%M:%S")
-            ts_in = _safe_dt(row["Timestamp_in"])
-            duration_s = (now - ts_in).total_seconds() if ts_in else 0.0
+            # Recalculate duration
+            ts_in = datetime.strptime(row["Timestamp_in"], "%Y-%m-%d %H:%M:%S")
+            duration_s = (now - ts_in).total_seconds()
             row["Duration"] = f"{duration_s:.2f}s"
-            write_structured_data_to_csv(final_output_filepath, [row], csv_header, mode='a')
+
+            write_structured_data_to_csv(csv_filepath, [row], header, mode='a')
         except Exception as e:
-            print(f"[WARN] while flushing GlobalBottle {getattr(gb,'global_id','?')}: {e}")
+            print(f"[WARN] Flushing failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")
         finally:
             try:
                 global_bottles.remove(gb)
             except Exception:
                 pass
-
 
 # --- Live console printing (safe) ---
 def print_live_global_bottles(global_bottles, prev_lines=0, initialized=None, MAX_AGE=30):
