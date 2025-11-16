@@ -13,18 +13,19 @@ sys.path.insert(0, str(ROOT))
 # helpers
 import scripts.helpers.helper_functions as hf
 from scripts.helpers.helper_classes import GasBottle, GlobalBottle
+from ocr_machine import initialize_reader, detect_and_draw_on_array, preprocess_for_ocr
 
 # ================= CONFIG =================
 VIDEO_PATHS = [
-    "./output_video/cam1.mp4",
-    "./output_video/cam2.mp4",
-    "./output_video/cam3.mp4",
+    "../output_video/cam1.mp4",
+    "../output_video/cam2.mp4",
+    "../output_video/cam3.mp4",
 ]
 
 DETECTION_MODEL_NAME = "train4"
 CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general2"
-YOLO_MODEL_PATH = f"runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
-CLS_PATH = f"runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
+YOLO_MODEL_PATH = f"../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
+CLS_PATH = f"../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 
 CLS_IMGSZ = 480
 CLS_BATCH = 1
@@ -41,6 +42,8 @@ csv_header = [
     "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
     "Detected_cams", "Color", "Status", "Pred_Prob"
 ]
+
+reader = initialize_reader(lang_list=['en'], use_gpu=(YOLO_DEVICE != "cpu"))
 
 # ================= UTILS =================
 def ensure_files():
@@ -156,6 +159,9 @@ def main():
                         if roi is not None:
                             try:
                                 pred_name, pred_prob, pred_idx = classify_roi_bgr(roi, clf_model, clf_classes)
+                                preprocessed_roi = preprocess_for_ocr(roi)
+                                total_characters = detect_and_draw_on_array(preprocessed_roi, reader, min_confidence=0.0)
+
                             except Exception as e:
                                 pred_name, pred_prob, pred_idx = "keep", 1.0, 0
                         else:
