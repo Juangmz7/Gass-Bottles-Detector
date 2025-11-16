@@ -22,6 +22,39 @@ SUBCLASSES = {
 CSV_PATH = DATA_ROOT / "nok_labels.csv"  # global CSV that records split, filename, label
 # ----------------------------------------
 
+# ---------------- Clear old data option ----------------
+import tkinter.simpledialog as simpledialog
+
+def clear_old_data():
+    if CSV_PATH.exists() or any(
+        (DATA_ROOT / split / BASE_NOK_SUBPATH).exists() for split in SPLITS
+    ):
+        # Ask user
+        root = tk.Tk()
+        root.withdraw()  # hide main window
+        answer = messagebox.askyesno(
+            "Clear old labels?",
+            "Do you want to clear existing labels and start fresh?\n"
+            "This will delete the CSV and any files in subclass folders."
+        )
+        if answer:
+            # remove CSV
+            if CSV_PATH.exists():
+                CSV_PATH.unlink()
+            # remove subclassed files
+            for split in SPLITS:
+                for s in SUBCLASSES.keys():
+                    folder = DATA_ROOT / split / BASE_NOK_SUBPATH / s
+                    if folder.exists():
+                        for f in folder.iterdir():
+                            if f.is_file():
+                                f.unlink()
+        root.destroy()
+
+clear_old_data()
+# --------------------------------------------------------
+
+
 def gather_files():
     """Return list of tuples (path, split) of image files found in each split's nok folder."""
     result = []
