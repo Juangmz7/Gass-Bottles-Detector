@@ -73,8 +73,8 @@ OCR_ENABLED = True
 
 # === OCR skip config ===
 OCR_INTERVAL = 0.4            # seconds between submissions per camera
-ROI_DOWNSCALE = 0.4           # downscale ROI for faster OCR
-OCR_SKIP_AFTER = 5            # after 1 OCR submission, skip next N frames
+ROI_DOWNSCALE = 0.6           # downscale ROI for faster OCR
+OCR_SKIP_AFTER = 3            # after 1 OCR submission, skip next N frames
 
 # ================= MAIN =================
 def main():
@@ -120,7 +120,7 @@ def main():
 
     # OCR queues and workers
     ocr_input_q = mp.Queue(maxsize=128)
-    ocr_output_q = []
+    ocr_output_q = mp.Manager().Queue()
 
     OCR_WORKERS = max(1, mp.cpu_count() - 1)
     workers, ready_events = [], []
@@ -149,14 +149,22 @@ def main():
             vis = []
             current_time = datetime.now()
 
-            # Drain OCR results early
-            if OCR_ENABLED:
-                while len(ocr_output_q) > 0:
-                    try:
-                        ocr_id, raw_text = ocr_output_q.pop(0)
-                        print(f"[OCR] Got result for ID {ocr_id}: {raw_text}")
-                    except Exception:
-                        break
+            while not ocr_output_q.empty():
+                ocr_id, raw_text = ocr_output_q.get()
+                ci, bottle_id, uid = hf.parse_ocr_id(ocr_id)
+                bottle = hf.get_individual_gas_bottle(global_bottles, ci, bottle_id)
+                if bottle:
+                    bottle.add_ocr_text(raw_text)
+                else:
+                    print(f"[WARN] Could not find bottle for OCR ID {ocr_id}")
+                    print(global_bottles)
+                    for gb in global_bottles:
+                        for b in gb.get_all_instances():
+                            print(f" - Cam{ci} unique id {b.unique_id} and global id {b.global_id} ")
+                
+                
+                
+                
 
             for ci, frame in enumerate(panels):
                 try:
@@ -255,11 +263,12 @@ def main():
                             except Exception:
                                 roi_small = roi
 
-                            # ⚠️ We WAIT until we know matched_id
+                            # We WAIT until we know matched_id
                             bottle_id = det["matched_id"]
                             if bottle_id is not None:
                                 # Build FINAL OCR ID including bottle ID
-                                ocr_id = f"{ci}_{bottle_id}_{uuid.uuid4().hex}"
+                                print(f"[INFO] Submitting OCR for Cam{ci} BottleID {bottle_id}")
+                                ocr_id = f"{GasBottle.generate_cam_identifier(ci)}_{bottle_id}_{uuid.uuid4().hex}"
                                 det["ocr_id"] = ocr_id
 
                                 try:
@@ -287,7 +296,7 @@ def main():
                             global_id=assigned_id,
                             center=det["center"],
                             timestamp_in=current_time,
-                            cam_id=ci+1,
+                            cam_id=ci,
                             color=det["color"]
                         )
                         new_bottle.status = det["prediction"]

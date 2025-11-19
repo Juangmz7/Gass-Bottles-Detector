@@ -421,3 +421,22 @@ def classify_roi_bgr(roi_bgr, clf_model, imgsz):
         pred_name = str(pred_idx)
 
     return pred_name, float(pred_prob), int(pred_idx)
+
+# --- OCR ID parsing ---
+def parse_ocr_id(ocr_id: str):
+    ci_str, bottle_id_str, uid = ocr_id.split("_")
+    return ci_str, int(bottle_id_str), uid
+
+def get_global_bottle(globalbottles: list, global_id: int):
+    for gb in globalbottles:
+        if gb.global_id == global_id:
+            return gb
+    return None
+
+def get_individual_gas_bottle(globalbottles: list, cam_id: int, global_bottle_id: int):
+    gb = get_global_bottle(globalbottles, global_bottle_id)
+    if gb is not None:
+        for b in gb.get_all_instances():
+            if b.unique_id == str(f"{global_bottle_id}{cam_id}"):
+                return b
+    return None

@@ -12,7 +12,7 @@ class GasBottle:
         # camera-local global id (assigned per-camera)
         self.global_id = int(global_id)
         # unique id for the instance (compose for debugging if needed)
-        self.unique_id = int(f"{self.global_id}{cam_id}")
+        self.unique_id = str(f"{self.global_id}{self.generate_cam_identifier(cam_id)}")
         # coordinates
         self.cx, self.cy = center
         # time tracking
@@ -35,6 +35,25 @@ class GasBottle:
         # classifier fields
         self.status = "keep"    # 'keep' or 'reject' (default keep)
         self.pred_prob = 1.0    # classifier probability for status
+
+    @staticmethod
+    def generate_cam_identifier(ci) -> str:
+        """Return a short identifier for camera index (e.g., 0 -> 'A')."""
+        if ci == 0:
+            return "e"
+        elif ci == 1:
+            return "A"
+        elif ci == 2:
+            return "B"
+        elif ci == 3:
+            return "C"
+        else:
+            return f"error generate cam{ci}"
+
+    def add_ocr_text(self, text: str):
+        """Add raw OCR text to the bottle's list."""
+        if text:
+            self.ocr_texts.append(text)
 
 
     def update(self, center: tuple, timestamp: datetime, color: str = "N/A"):
@@ -64,7 +83,8 @@ class GasBottle:
             "Detected_cams": str(self.cam_id),
             "Color": self.color,
             "Status": getattr(self, "status", "keep"),
-            "Pred_Prob": f"{getattr(self, 'pred_prob', 1.0):.3f}"
+            "Pred_Prob": f"{getattr(self, 'pred_prob', 1.0):.3f}",
+            "OCR_Texts": ";".join(self.ocr_texts)
         }
     
     def add_ocr_request(self, ocr_id):
@@ -188,6 +208,7 @@ class GlobalBottle:
             "Color": self.get_dominant_color(),
             # "Status" and "Pred_Prob" are intentionally removed to match TAKE 1
         }
+    
 
     def __repr__(self):
         return f"<GlobalBottle ID={self.global_id} cams={list(self.instances.keys())}>"
