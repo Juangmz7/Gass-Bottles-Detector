@@ -1,4 +1,4 @@
-# save_fp_fn_and_detailed_metrics.py (Option B - robust class detection)
+# save_fp_fn_and_detailed_metrics.py (Option A - robust class detection)
 import os
 from pathlib import Path
 import cv2
@@ -199,7 +199,45 @@ def main():
     print("Resolved class_names:", class_names)
     n_classes = len(class_names)
 
-    # run YOLO's own validation (optional)
+    # --- ensure internal YOLO val uses the matching dataset (detailed vs general) ---
+    try:
+        # robustly determine how many classes the model expects
+        if isinstance(model.names, dict):
+            n_model_names = len([model.names[i] for i in sorted(model.names.keys())])
+        else:
+            n_model_names = len(list(model.names)) if model.names is not None else 0
+    except Exception:
+        n_model_names = 0
+
+    detailed_data = ROOT / "dataset" / "dataset_classification_detailed"
+
+    # Heuristic: if run folder indicates 'detailed' OR model has >2 classes OR detailed dataset exists and matches model class count,
+    # prefer using the detailed dataset for model.val()
+    use_detailed_for_val = False
+    if 'detailed' in run_dir.name.lower():
+        use_detailed_for_val = True
+        reason = "run_dir name contains 'detailed'"
+    elif n_model_names > 2:
+        use_detailed_for_val = True
+        reason = f"model.names has {n_model_names} classes (>2)"
+    else:
+        reason = "default"
+
+    # additional safety: if detailed dataset exists and its val subfolders match the model class count, prefer detailed
+    if detailed_data.exists():
+        detailed_val_subs = sorted([p.name for p in (detailed_data / "val").iterdir() if p.is_dir()]) if (detailed_data / "val").exists() else []
+        if len(detailed_val_subs) == n_model_names and n_model_names > 0:
+            use_detailed_for_val = True
+            reason = "detailed dataset val folders match model class count"
+
+    if use_detailed_for_val and detailed_data.exists():
+        DATA_DIR = detailed_data
+        VAL_DIR = DATA_DIR / "val"
+        print(f"Switching DATA_DIR for model.val to detailed dataset ({reason}):", DATA_DIR)
+    else:
+        print("Using DATA_DIR for model.val (no switch):", DATA_DIR)
+
+    # run YOLO's own validation (optional) using potentially switched DATA_DIR
     try:
         print("Running model.val() (YOLO internal validation)...")
         model.val(data=str(DATA_DIR), imgsz=IMG_SZ, batch=BATCH, save=True)
