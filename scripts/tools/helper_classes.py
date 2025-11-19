@@ -2,7 +2,6 @@
 from datetime import datetime
 from typing import List
 
-
 class GasBottle:
     """
     Represents a single tracked bottle on a single camera.

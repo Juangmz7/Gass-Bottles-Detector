@@ -6,8 +6,10 @@ import sys
 from collections import Counter
 from datetime import datetime
 from typing import List, Dict, Any
-from scripts.helpers.helper_classes import GasBottle, GlobalBottle
+from helper_classes import GasBottle, GlobalBottle
 import os
+# from scripts.tools.gemini_helper import gemini_worker
+
 
 # --- Color detection (unchanged logic, robust to small ROIs) ---
 def get_dominant_color(roi):
@@ -210,21 +212,7 @@ def check_and_log_lost_bottles(global_bottles: List[GlobalBottle], csv_filepath:
     Checks all global bottles; if ALL instances of a bottle are older than max_age,
     logs a single aggregated row to CSV and removes the bottle from tracking.
     """
-    header = ["ObjectID", "Timestamp_in", "Timestamp_out", "Duration", "Detected_cams", "Color"]
-
-    for gb in list(global_bottles):  # iterate copy since we remove
-        try:
-            if gb.is_stale(max_age):
-                row = gb.get_global_log_data()
-                write_structured_data_to_csv(csv_filepath, [row], header, mode='a')
-                for instance in gb.get_all_instances():
-                    print("--------------------------------------------------------------------")
-                    print(f"Logged GasBottle Cam{instance.cam_id}_ID{instance.global_id}:")
-                    print(", ".join(instance.ocr_texts))
-                    print("--------------------------------------------------------------------")
-                global_bottles.remove(gb)
-        except Exception as e:
-            print(f"[WARN] Logging failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")
+    
 
 
 def flush_and_log_all_global_bottles(global_bottles: List[GlobalBottle], csv_filepath: str):
