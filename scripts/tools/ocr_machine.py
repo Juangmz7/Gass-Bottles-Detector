@@ -36,7 +36,7 @@ def detect_and_draw_on_array(image_array, ocr_reader, min_confidence=0.5):
             br = (int(br[0]), int(br[1]))
 
             # Print the detected text and confidence
-            print(f"- Text: '{text}', Confidence: {prob:.4f}")
+            # print(f"- Text: '{text}', Confidence: {prob:.4f}")
             total_characters += text
         
 
@@ -68,10 +68,46 @@ def preprocess_for_ocr(image_array):
     return enhanced_bgr
 
 
-def detect_and_draw_on_path(cachepath, image_array):
-    # --- 2. Load Image from Path ---
-    cv2.imwrite(cachepath, image_array)
-    print(f"Image saved to {cachepath} for gemini processing.")
+
+
+
+def process_worker(input_queue, ready_event):
+    """
+    Worker process: initialize OCR reader locally, read (ocr_id, roi_small) tasks,
+    run OCR, extract year and put (ocr_id, year) on output_queue.
+    """
+    try:
+        from ocr_machine import initialize_reader
+        reader = initialize_reader(lang_list=['en'], use_gpu=False)
+    except Exception as e:
+        print(f"[OCR worker] failed to initialize reader: {e}")
+        reader = None
+
+    ready_event.set()
+
+    while True:
+        task = input_queue.get()
+        if task == "STOP":
+            break
+        ocr_id, roi_small = task
+        result = None
+        try:
+            if reader is not None and roi_small is not None:
+                try:
+                    ocr_raw = detect_and_draw_on_array(roi_small, reader, min_confidence=0.3)
+                except Exception:
+                    try:
+                        pre = preprocess_for_ocr(roi_small)
+                        ocr_raw = detect_and_draw_on_array(pre, reader, min_confidence=0.3)
+                    except Exception:
+                        ocr_raw = ""
+
+                cleaned = (ocr_raw or "").strip()
+                # print(f"[OCR worker] OCR raw result: '{cleaned}'")
+                return (ocr_id, cleaned)
+        except Exception:
+            result = None
+            print(f"[OCR worker] Exception during OCR processing for ID {ocr_id}.")
 
 
 

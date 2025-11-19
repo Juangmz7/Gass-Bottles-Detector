@@ -21,7 +21,9 @@ class GasBottle:
         # age = frames since last seen (incremented externally)
         self.age = 0
         self.cam_id = int(cam_id)
-        self.detected_text = ""
+        # OCR fields
+        self.ocr_pending = {}      # maps ocr_id -> True
+        self.ocr_texts = []        # stores raw OCR strings
 
         # color history + current color
         self.color_history: List[str] = []
@@ -34,6 +36,7 @@ class GasBottle:
         self.status = "keep"    # 'keep' or 'reject' (default keep)
         self.pred_prob = 1.0    # classifier probability for status
 
+
     def update(self, center: tuple, timestamp: datetime, color: str = "N/A"):
         """Called when a detection matches this bottle. Resets age and updates fields."""
         self.cx, self.cy = center
@@ -42,10 +45,6 @@ class GasBottle:
         if color and color != "N/A":
             self.color_history.append(color)
             self.color = color
-
-    def add_detected_text(self, text: str):
-        """Append detected OCR text for this bottle."""
-        self.detected_text += text + ","
 
     def increment_age(self):
         """Called for each frame the bottle was NOT seen."""
@@ -67,6 +66,16 @@ class GasBottle:
             "Status": getattr(self, "status", "keep"),
             "Pred_Prob": f"{getattr(self, 'pred_prob', 1.0):.3f}"
         }
+    
+    def add_ocr_request(self, ocr_id):
+            if ocr_id:
+                self.ocr_pending[ocr_id] = True
+
+    def add_ocr_result(self, ocr_id, text):
+        if ocr_id in self.ocr_pending:
+            del self.ocr_pending[ocr_id]
+            if text:
+                self.ocr_texts.append(text)   # store raw OCR text
 
     def __repr__(self):
         return f"<GasBottle Cam{self.cam_id}_ID{self.global_id} age={self.age} color={self.color} status={self.status}>"

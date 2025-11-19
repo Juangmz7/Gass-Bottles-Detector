@@ -21,8 +21,9 @@ import time
 import re
 import queue as pyqueue
 import warnings
-warnings.filterwarnings("ignore", category=UserWarning, module="torch")
+import uuid
 
+warnings.filterwarnings("ignore", category=UserWarning, module="torch")
 
 # ===== Fix module import =====
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,8 +33,8 @@ sys.path.insert(0, str(ROOT))
 import scripts.helpers.helper_functions as hf
 from scripts.helpers.helper_classes import GasBottle, GlobalBottle
 
-# OCR helper symbols
-from ocr_machine import detect_and_draw_on_array, preprocess_for_ocr  # initialize_reader will be imported in workers
+# OCR helper symbols (functions used in main process)
+import ocr_machine as ocr  # ALL functions for OCR
 
 # ================= CONFIG =================
 VIDEO_PATHS = [
@@ -65,141 +66,19 @@ os.makedirs(os.path.join(output_dir, "rejected_samples"), exist_ok=True)
 
 csv_header = [
     "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-    "Detected_cams", "Color", "Year"
+    "Detected_cams", "Color", "OCR_texts"
 ]
 
 OCR_ENABLED = True
 
 # === OCR skip config ===
-OCR_INTERVAL = 0.4            # seconds between submissions per camera      
-ROI_DOWNSCALE = 0.8           # downscale ROI for faster OCR                higher == more accurate but slower
-OCR_SKIP_AFTER = 5             # after 1 OCR frame, skip next N frames  
-
-# ================= HELPERS =================
-def ensure_files():
-    for p in VIDEO_PATHS:
-        if not os.path.exists(p):
-            print(f"[ERROR] Video not found: {p}")
-            sys.exit(1)
-    if not os.path.exists(YOLO_MODEL_PATH):
-        print(f"[ERROR] YOLO detector model not found: {YOLO_MODEL_PATH}")
-        sys.exit(1)
-    if not os.path.exists(CLS_PATH):
-        print(f"[ERROR] Classifier model not found: {CLS_PATH}")
-        sys.exit(1)
-
-def letterbox(img, W, H, color=(0,0,0)):
-    h, w = img.shape[:2]
-    scale = min(W / w, H / h)
-    new_w, new_h = int(w*scale), int(h*scale)
-    resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-    canvas = np.full((H, W, 3), color, np.uint8)
-    dx, dy = (W - new_w)//2, (H - new_h)//2
-    canvas[dy:dy+new_h, dx:dx+new_w] = resized
-    return canvas
-
-def draw_label(bg, x, y, txt, scale=0.7, thick=2, fg=(255,255,255), bgc=(0,0,0)):
-    (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
-    pad = 5
-    cv2.rectangle(bg, (x, y - th - 2*pad), (x + tw + 2*pad, y), bgc, -1)
-    cv2.putText(bg, txt, (x + pad, y - pad), cv2.FONT_HERSHEY_SIMPLEX, scale, fg, thick, cv2.LINE_AA)
-
-def center_of_box(box):
-    x1, y1, x2, y2 = box
-    return ((x1 + x2)/2.0, (y1 + y2)/2.0)
-
-# --- classifier helpers ---
-def _probs_to_array(probs):
-    try:
-        if probs is None:
-            return np.array([])
-        if hasattr(probs, "cpu"):
-            return np.asarray(probs.cpu().detach().numpy()).ravel().astype(float)
-        if hasattr(probs, "numpy"):
-            return np.asarray(probs.numpy()).ravel().astype(float)
-        return np.asarray([float(x) for x in list(probs)]).ravel().astype(float)
-    except:
-        return np.array([])
-
-def classify_roi_bgr(roi_bgr, clf_model, clf_names, imgsz=CLS_IMGSZ):
-    try:
-        roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
-        res = clf_model.predict(source=roi_rgb, imgsz=imgsz, batch=1, verbose=False)[0]
-    except Exception as e:
-        raise RuntimeError(f"classify predict failed: {e}")
-
-    pred_idx = None
-    pred_prob = None
-    probs_obj = getattr(res, "probs", None)
-
-    try:
-        top1 = getattr(probs_obj, "top1", None)
-        top1conf = getattr(probs_obj, "top1conf", None)
-        if top1 is not None:
-            pred_idx = int(top1.cpu().numpy()) if hasattr(top1, "cpu") else int(top1)
-            pred_prob = float(top1conf) if top1conf is not None else 1.0
-    except:
-        pass
-
-    if pred_idx is None:
-        arr = _probs_to_array(probs_obj)
-        if arr.size:
-            pred_idx = int(np.argmax(arr))
-            pred_prob = float(np.max(arr))
-        else:
-            pred_idx, pred_prob = 0, 0.0
-
-    try:
-        names = clf_model.model.names if hasattr(clf_model, "model") else clf_model.names
-        pred_name = names.get(pred_idx, str(pred_idx)) if isinstance(names, dict) else names[pred_idx]
-    except:
-        pred_name = str(pred_idx)
-
-    return pred_name, float(pred_prob), int(pred_idx)
-
-# ==== OCR / PARSING HELPERS ====
-def extract_year(text):
-    if not text:
-        return None
-    m = re.search(r"(\d{4})", str(text))
-    return int(m.group(1)) if m else None
-
-# ================= OCR WORKER =================
-def ocr_process_worker(input_queue, output_queue, ready_event):
-    try:
-        from ocr_machine import initialize_reader
-        reader = initialize_reader(lang_list=['en'], use_gpu=False)
-    except Exception as e:
-        print(f"[OCR worker] failed to initialize reader: {e}")
-        reader = None
-
-    ready_event.set()
-
-    while True:
-        task = input_queue.get()
-        if task == "STOP":
-            break
-        det_key, roi_small = task
-        year = None
-        try:
-            if reader is not None and roi_small is not None:
-                try:
-                    ocr_raw = detect_and_draw_on_array(roi_small, reader, min_confidence=0.3)
-                except Exception:
-                    try:
-                        pre = preprocess_for_ocr(roi_small)
-                        ocr_raw = detect_and_draw_on_array(pre, reader, min_confidence=0.3)
-                    except Exception:
-                        ocr_raw = ""
-                year = extract_year(ocr_raw)
-        except Exception:
-            year = None
-
-        output_queue.put((det_key, year))
+OCR_INTERVAL = 0.4            # seconds between submissions per camera
+ROI_DOWNSCALE = 0.4           # downscale ROI for faster OCR
+OCR_SKIP_AFTER = 5            # after 1 OCR submission, skip next N frames
 
 # ================= MAIN =================
 def main():
-    ensure_files()
+    hf.ensure_files(VIDEO_PATHS, MODEL_PATH, CLS_PATH)
 
     try:
         mp.set_start_method("spawn", force=True)
@@ -211,13 +90,18 @@ def main():
     yolo_model.to(device=YOLO_DEVICE)
 
     print(f"[INFO] Loading classifier from: {CLS_PATH}")
-    clf_model, clf_classes = None, {}
+    clf_model = None
+    clf_classes = {}
     try:
-        clf_model = YOLO(str(CLS_PATH))
-        clf_model.to(device=YOLO_DEVICE)
-        clf_classes = getattr(clf_model.model, "names", {})
+        if os.path.exists(CLS_PATH):
+            clf_model = YOLO(str(CLS_PATH))
+            clf_model.to(device=YOLO_DEVICE)
+            clf_classes = getattr(clf_model.model, "names", {})
+        else:
+            clf_model = None
     except Exception as e:
         print(f"[WARN] Could not load classifier model: {e}")
+        clf_model = None
 
     caps = [cv2.VideoCapture(p) for p in VIDEO_PATHS]
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
@@ -232,17 +116,18 @@ def main():
     global_bottles = []
 
     last_ocr_time = [0.0] * len(VIDEO_PATHS)
-    ocr_skip_counters = [0] * len(VIDEO_PATHS)  # new: skip counter per camera
+    ocr_skip_counters = [0] * len(VIDEO_PATHS)
 
+    # OCR queues and workers
     ocr_input_q = mp.Queue(maxsize=128)
-    ocr_output_q = mp.Queue(maxsize=256)
+    ocr_output_q = []
 
     OCR_WORKERS = max(1, mp.cpu_count() - 1)
     workers, ready_events = [], []
     if OCR_ENABLED:
         for _ in range(OCR_WORKERS):
             evt = mp.Event()
-            p = mp.Process(target=ocr_process_worker, args=(ocr_input_q, ocr_output_q, evt))
+            p = mp.Process(target=ocr.process_worker, args=(ocr_input_q, ocr_output_q, evt))
             p.daemon = True
             p.start()
             workers.append(p)
@@ -251,26 +136,42 @@ def main():
             evt.wait()
         print(f"[INFO] Started {len(workers)} OCR worker processes and ready.")
 
-    ocr_results = {}  # det_key -> year
 
     try:
         while True:
-            ok, raw_frames = zip(*[cap.read() for cap in caps])
+            ok_frames = [cap.read() for cap in caps]
+            ok = [k for k, _ in ok_frames]
+            raw_frames = [f for _, f in ok_frames]
             if not all(ok):
                 break
 
-            panels = [letterbox(f, PANEL_W, PANEL_H) for f in raw_frames]
+            panels = [hf.letterbox(f, PANEL_W, PANEL_H) for f in raw_frames]
             vis = []
             current_time = datetime.now()
 
+            # Drain OCR results early
+            if OCR_ENABLED:
+                while len(ocr_output_q) > 0:
+                    try:
+                        ocr_id, raw_text = ocr_output_q.pop(0)
+                        print(f"[OCR] Got result for ID {ocr_id}: {raw_text}")
+                    except Exception:
+                        break
+
             for ci, frame in enumerate(panels):
-                result = yolo_model.predict(source=frame, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)[0]
+                try:
+                    result = yolo_model.predict(source=frame, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)[0]
+                except Exception as e:
+                    print(f"[WARN] detector failed on camera {ci}: {e}")
+                    vis.append(frame)
+                    continue
+
                 current_detections = []
 
                 if result.boxes is not None and len(result.boxes) > 0:
                     boxes = result.boxes.xyxy.cpu().numpy()
 
-                    for box in boxes:
+                    for box_idx, box in enumerate(boxes):
                         x1, y1, x2, y2 = map(int, box)
                         x1, y1 = max(0, x1), max(0, y1)
                         x2, y2 = min(frame.shape[1]-1, x2), min(frame.shape[0]-1, y2)
@@ -284,35 +185,18 @@ def main():
 
                         color_name = hf.get_dominant_color(roi) if roi is not None else "N/A"
                         pred_name, pred_prob, pred_idx = "keep", 1.0, 0
-                        det_key = f"{ci}_{int((x1+x2)/2)}_{int((y1+y2)/2)}"
 
-                        # classify
+                        ocr_id = None
+
                         if roi is not None and clf_model is not None:
                             try:
-                                pred_name, pred_prob, pred_idx = classify_roi_bgr(roi, clf_model, clf_classes)
+                                pred_name, pred_prob, pred_idx = hf.classify_roi_bgr(roi, clf_model, imgsz=CLS_IMGSZ)
                             except Exception:
-                                pass
+                                pred_name, pred_prob, pred_idx = "unk", 0.0, 0
 
-                        # OCR skip mechanism
-                        if OCR_ENABLED and roi is not None:
-                            now_ts = time.time()
-                            if ocr_skip_counters[ci] == 0 and (now_ts - last_ocr_time[ci] > OCR_INTERVAL):
-                                try:
-                                    h_roi, w_roi = roi.shape[:2]
-                                    new_w, new_h = max(16, int(w_roi*ROI_DOWNSCALE)), max(16, int(h_roi*ROI_DOWNSCALE))
-                                    roi_small = cv2.resize(roi, (new_w, new_h), interpolation=cv2.INTER_AREA)
-                                except Exception:
-                                    roi_small = roi
-                                try:
-                                    ocr_input_q.put_nowait((det_key, roi_small))
-                                    last_ocr_time[ci] = now_ts
-                                    ocr_skip_counters[ci] = OCR_SKIP_AFTER
-                                except pyqueue.Full:
-                                    pass
-                            else:
-                                ocr_skip_counters[ci] = max(0, ocr_skip_counters[ci]-1)
-
-                        current_detections.append({
+                        # OCR submission
+                        
+                        det = {
                             "center": ((x1+x2)/2.0, (y1+y2)/2.0),
                             "box": (x1, y1, x2, y2),
                             "color": color_name,
@@ -320,41 +204,35 @@ def main():
                             "prediction": pred_name,
                             "pred_prob": pred_prob,
                             "ocr_chars": 0,
-                            "det_key": det_key
-                        })
+                            "ocr_id": ocr_id,
+                            "det_idx": box_idx
+                        }
 
-                # Drain OCR results
-                try:
-                    while True:
-                        dkey, year = ocr_output_q.get_nowait()
-                        ocr_results[dkey] = year
-                except pyqueue.Empty:
-                    pass
+                        # Link OCR ID to bottle immediately if matched
+                        if ocr_id and det["matched_id"] is not None:
+                            bottle_obj = trackers[ci].get(det["matched_id"])
+                            if bottle_obj:
+                                bottle_obj.add_ocr_request(ocr_id)
 
-                # Attach OCR result and link to GasBottle
-                for det in current_detections:
-                    text_result = ocr_results.get(det["det_key"])
-                    det["ocr_chars"] = len(str(text_result)) if text_result else 0
+                        current_detections.append(det)
 
-                    # link text to the GasBottle object
-                    if det["matched_id"] is not None and text_result:
-                        bottle_obj = trackers[ci].get(det["matched_id"])
-                        if bottle_obj:
-                            bottle_obj.add_detected_text(str(text_result))
-
-
-                # Tracking
+                # TRACKING
                 matched_ids = set()
                 candidate_ids = list(trackers[ci].keys())
+
                 for det in current_detections:
                     cx, cy = det["center"]
                     best_tid, best_dist = None, DIST_THRESH
+
+                    # --- TRACKER MATCHING ---
                     for tid in candidate_ids:
                         b = trackers[ci][tid]
                         dist = np.hypot(cx - b.cx, cy - b.cy)
                         if dist < best_dist:
                             best_tid, best_dist = tid, dist
+
                     if best_tid is not None:
+                        # Match existing tracker
                         b = trackers[ci][best_tid]
                         b.update(center=det["center"], timestamp=current_time, color=det["color"])
                         b.status = det["prediction"]
@@ -363,6 +241,44 @@ def main():
                         matched_ids.add(best_tid)
                         candidate_ids.remove(best_tid)
 
+                    # --- OCR SUBMISSION (NOW THAT WE KNOW matched_id) ---
+                    if OCR_ENABLED and roi is not None:
+                        now_ts = time.time()
+
+                        if ocr_skip_counters[ci] == 0 and (now_ts - last_ocr_time[ci] > OCR_INTERVAL):
+
+                            # Prepare smaller ROI
+                            try:
+                                h_roi, w_roi = roi.shape[:2]
+                                new_w, new_h = max(16, int(w_roi * ROI_DOWNSCALE)), max(16, int(h_roi * ROI_DOWNSCALE))
+                                roi_small = cv2.resize(roi, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                            except Exception:
+                                roi_small = roi
+
+                            # ⚠️ We WAIT until we know matched_id
+                            bottle_id = det["matched_id"]
+                            if bottle_id is not None:
+                                # Build FINAL OCR ID including bottle ID
+                                ocr_id = f"{ci}_{bottle_id}_{uuid.uuid4().hex}"
+                                det["ocr_id"] = ocr_id
+
+                                try:
+                                    ocr_input_q.put_nowait((ocr_id, roi_small))
+                                    last_ocr_time[ci] = now_ts
+                                    ocr_skip_counters[ci] = OCR_SKIP_AFTER
+
+                                    # Attach to bottle obj immediately
+                                    trackers[ci][bottle_id].add_ocr_request(ocr_id)
+
+                                except pyqueue.Full:
+                                    det["ocr_id"] = None
+
+                        else:
+                            ocr_skip_counters[ci] = max(0, ocr_skip_counters[ci]-1)
+
+
+
+                # Add new trackers for unmatched detections
                 for det in current_detections:
                     if det["matched_id"] is None:
                         assigned_id = next_id[ci]
@@ -380,7 +296,7 @@ def main():
                         det["matched_id"] = assigned_id
                         hf.check_and_add_global_bottle(global_bottles, new_bottle)
 
-                # Aging
+                # Aging trackers not matched this frame
                 for tid in list(trackers[ci].keys()):
                     if tid not in matched_ids:
                         trackers[ci][tid].increment_age()
@@ -388,20 +304,27 @@ def main():
                     if trackers[ci][tid].age > MAX_AGE:
                         del trackers[ci][tid]
 
-                # Draw
+                # # Attach OCR results to GasBottle objects
+                # for det in current_detections:
+                #     ocr_id = det.get("ocr_id")
+                #     bottle_obj = trackers[ci].get(det["matched_id"])
+                #     if ocr_id and bottle_obj:
+                #         result_dict = ocr_results.pop(ocr_id, None)
+                #         bottle_obj.add_ocr_result(ocr_id, result_dict)
+                #         det["ocr_chars"] = len(result_dict["raw"]) if result_dict and "raw" in result_dict else 0
+
+                # Draw detections
                 for det in current_detections:
                     x1, y1, x2, y2 = det["box"]
                     lid = det["matched_id"]
                     label = f"ID {lid} | {det['color']} | {det['prediction']} {det['pred_prob']:.2f} | OCR:{det['ocr_chars']}"
                     cv2.rectangle(frame, (x1, y1), (x2, y2), (40,200,40), 2)
-                    draw_label(frame, x1, max(0, y1-6), label)
+                    hf.draw_label(frame, x1, max(0, y1-6), label)
 
                 vis.append(frame)
 
-            # Global logging
             hf.check_and_log_lost_bottles(global_bottles, final_output_filepath, MAX_AGE)
 
-            # Show
             if vis:
                 grid = cv2.hconcat(vis)
                 cv2.imshow(WINDOW_NAME, grid)
@@ -412,11 +335,17 @@ def main():
     finally:
         if OCR_ENABLED:
             for _ in workers:
-                ocr_input_q.put("STOP")
+                try:
+                    ocr_input_q.put("STOP")
+                except Exception:
+                    pass
             for p in workers:
                 p.join(timeout=2.0)
         for cap in caps:
-            cap.release()
+            try:
+                cap.release()
+            except Exception:
+                pass
         cv2.destroyAllWindows()
         hf.flush_and_log_all_global_bottles(global_bottles, final_output_filepath)
         print("[INFO] Done.")

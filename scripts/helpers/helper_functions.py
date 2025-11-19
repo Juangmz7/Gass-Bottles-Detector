@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime
 from typing import List, Dict, Any
 from scripts.helpers.helper_classes import GasBottle, GlobalBottle
+import os
 
 # --- Color detection (unchanged logic, robust to small ROIs) ---
 def get_dominant_color(roi):
@@ -218,7 +219,8 @@ def check_and_log_lost_bottles(global_bottles: List[GlobalBottle], csv_filepath:
                 write_structured_data_to_csv(csv_filepath, [row], header, mode='a')
                 for instance in gb.get_all_instances():
                     print("--------------------------------------------------------------------")
-                    print(instance.detected_text)
+                    print(f"Logged GasBottle Cam{instance.cam_id}_ID{instance.global_id}:")
+                    print(", ".join(instance.ocr_texts))
                     print("--------------------------------------------------------------------")
                 global_bottles.remove(gb)
         except Exception as e:
@@ -339,3 +341,83 @@ def check_and_add_global_bottle(global_bottles: list, new_bottle):
                 return False
         new_global_bottle = _SimpleGB(new_bottle)
     global_bottles.append(new_global_bottle)
+
+
+def ensure_files(VIDEO_PATHS, YOLO_MODEL_PATH, CLS_PATH):
+    for p in VIDEO_PATHS:
+        if not os.path.exists(p):
+            print(f"[ERROR] Video not found: {p}")
+            sys.exit(1)
+    if not os.path.exists(YOLO_MODEL_PATH):
+        print(f"[ERROR] YOLO detector model not found: {YOLO_MODEL_PATH}")
+        sys.exit(1)
+    # classifier is optional but warn if missing
+    if not os.path.exists(CLS_PATH):
+        print(f"[WARN] Classifier model not found: {CLS_PATH} (continuing without classifier)")
+
+
+def letterbox(img, W, H, color=(0,0,0)):
+    h, w = img.shape[:2]
+    scale = min(W / w, H / h)
+    new_w, new_h = int(w*scale), int(h*scale)
+    resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    canvas = np.full((H, W, 3), color, np.uint8)
+    dx, dy = (W - new_w)//2, (H - new_h)//2
+    canvas[dy:dy+new_h, dx:dx+new_w] = resized
+    return canvas
+
+def draw_label(bg, x, y, txt, scale=0.7, thick=2, fg=(255,255,255), bgc=(0,0,0)):
+    (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
+    pad = 5
+    cv2.rectangle(bg, (x, y - th - 2*pad), (x + tw + 2*pad, y), bgc, -1)
+    cv2.putText(bg, txt, (x + pad, y - pad), cv2.FONT_HERSHEY_SIMPLEX, scale, fg, thick, cv2.LINE_AA)
+
+
+# --- classifier helpers ---
+def _probs_to_array(probs):
+    try:
+        if probs is None:
+            return np.array([])
+        if hasattr(probs, "cpu"):
+            return np.asarray(probs.cpu().detach().numpy()).ravel().astype(float)
+        if hasattr(probs, "numpy"):
+            return np.asarray(probs.numpy()).ravel().astype(float)
+        return np.asarray([float(x) for x in list(probs)]).ravel().astype(float)
+    except:
+        return np.array([])
+
+def classify_roi_bgr(roi_bgr, clf_model, imgsz):
+    try:
+        roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
+        res = clf_model.predict(source=roi_rgb, imgsz=imgsz, batch=1, verbose=False)[0]
+    except Exception as e:
+        raise RuntimeError(f"classify predict failed: {e}")
+
+    pred_idx = None
+    pred_prob = None
+    probs_obj = getattr(res, "probs", None)
+
+    try:
+        top1 = getattr(probs_obj, "top1", None)
+        top1conf = getattr(probs_obj, "top1conf", None)
+        if top1 is not None:
+            pred_idx = int(top1.cpu().numpy()) if hasattr(top1, "cpu") else int(top1)
+            pred_prob = float(top1conf) if top1conf is not None else 1.0
+    except:
+        pass
+
+    if pred_idx is None:
+        arr = _probs_to_array(probs_obj)
+        if arr.size:
+            pred_idx = int(np.argmax(arr))
+            pred_prob = float(np.max(arr))
+        else:
+            pred_idx, pred_prob = 0, 0.0
+
+    try:
+        names = clf_model.model.names if hasattr(clf_model, "model") else clf_model.names
+        pred_name = names.get(pred_idx, str(pred_idx)) if isinstance(names, dict) else names[pred_idx]
+    except:
+        pred_name = str(pred_idx)
+
+    return pred_name, float(pred_prob), int(pred_idx)
