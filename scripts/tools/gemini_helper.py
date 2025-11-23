@@ -1,6 +1,7 @@
 from google import genai
 import time
 import os
+import queue
 # text = """--------------------------------------------------------------------
 # Logged GasBottle Cam0_ID1:
 # 15 , 9kg PRim, 15, P1SY rim, 9kg 195 PISY, P1SY 1965, @ PRiMAC, 75 LN P1SY 1965,, P4SY PRIMACA, (N 1965 PRIMAGAY, (N1955, {N1965 BRMAGAZ, 9 AMAGAZ, AGAZ, GAZ, GAZ, AZ, GAZ
@@ -13,7 +14,7 @@ import os
 # Logged GasBottle Cam2_ID1:
 # 9 UN1965 1 PROPAAN POPANE C15", UN1965 PANE PROS, 10 Un1965 8 3 PROPAAN PANE €15", 'UN1965 3 PANE, Un1965 { PROPAAN (615", 3 9 'UN1965 2 Propaat PANE 615", UN1965 8 PANE 615" 
 # """
-# client = genai.Client(api_key="AIzaSyAX7qMVGZlSxUPQzQc8BgnvhQ6nob1iPNY")
+# client = genai.Client(api_key="")
 # response = client.models.generate_content(
 #     model="gemini-2.5-flash",
 #     contents=f"I'll give you text detected on a gasbottle label please give me only the date it was filled in YYYY format apart from this we need the terra weight of the bottle should look like this [number]kg, (example answer: 1990,11kg) Text:{text}",
@@ -23,44 +24,58 @@ import os
 
 
 def gemini_worker(input_q, output_q, ready_evt):
-    """
-    Dedicated process for Gemini API calls.
-    
-    INPUT:  (request_id, numpy_image)
-    OUTPUT: (request_id, result_text)
-    """
-    # --- 1. SETUP API (Run once on startup) ---
-    # import google.generativeai as genai
-    # genai.configure(api_key="YOUR_GOOGLE_API_KEY")
-    # model = genai.GenerativeModel('gemini-pro-vision')
+    print(f"[GEMINI WORKER] PID {os.getpid()} started")
+    from sync_video import GEMINI_SIMULATE
 
-    print(f"[GEMINI WORKER] Process {os.getpid()} started. API initialized.")
-    ready_evt.set() # Signal main process that we are ready
+    # Only initialize API when NOT simulating
+    if not GEMINI_SIMULATE:
+        # Load key from env or config
+        client = genai.Client(api_key=os.getenv("GOOGLE_API_KEY"))
+        model_name = "gemini-2.5-flash"
+        print("[GEMINI] Real API initialized")
+    else:
+        print("[GEMINI] Simulation mode enabled (no API calls)")
+
+    ready_evt.set()  # Signal main process
 
     while True:
+        req = input_q.get()
+        if req == "STOP":
+            print("[GEMINI WORKER] STOP received")
+            break
+
+        req_id, text_blob = req
+
         try:
-            # Get item from queue (blocks until item is available)
-            item = input_q.get()
+            if GEMINI_SIMULATE:
+                # ----------------------------------------------
+                # SIMULATE LATENCY + RESPONSE
+                # ----------------------------------------------
+                time.sleep(5.2)
+                result = "1995, 11kg (SIMULATED)"
+                print(f"[GEMINI WORKER] Simulated response for req_id {req_id}")
             
-            # Graceful shutdown check
-            if item == "STOP":
-                print("[GEMINI WORKER] Stopping...")
-                break
+            else:
+                # ----------------------------------------------
+                # REAL GEMINI API CALL
+                # ----------------------------------------------
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=(
+                        "Please extract the fill-year and the terra weight "
+                        "from the following gas bottle text. "
+                        "Format: YYYY,NNkg\n"
+                        f"Text: {text_blob}"
+                    )
+                )
+                result = response.text.strip()
 
-            
-            
-            # <SIMULATION>
-            time.sleep(1.5) # Simulate API network latency
-            
-            text = "HELLOOO GIMINI THIS IS A SIMULATED RESPONSE 1995, 11kg"
-            # </SIMULATION>
-
-            # --- 4. OUTPUT RESULT WITH ID ---
-            # We MUST send the request_id back so the main loop knows 
-            # which moving bottle this text belongs to.
-            output_q.put((item, text))
-            
+            # Return correct format to main process
+            output_q.put_nowait((req_id, result))
+            time.sleep(0.5)  # avoid rate limits
+        except queue.Full:
+            print("[GEMINI WORKER] output queue full – result dropped")
         except Exception as e:
-            print(f"[GEMINI ERROR] {e}")
-            
+            print(f"[GEMINI WORKER ERROR] {e}")
+
 

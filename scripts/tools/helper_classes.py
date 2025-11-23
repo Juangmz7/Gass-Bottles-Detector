@@ -110,6 +110,7 @@ class GlobalBottle:
         self.global_id = initial_bottle.global_id
         self.instances = {}
         self.add_instance(initial_bottle)
+        self.gemini_working = False  # Flag to indicate if Gemini processing is ongoing
 
     def add_instance(self, bottle: GasBottle):
         if bottle.global_id != self.global_id:

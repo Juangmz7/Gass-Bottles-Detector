@@ -415,6 +415,11 @@ def parse_ocr_id(ocr_id: str):
     ci_str, bottle_id_str, uid = ocr_id.split("_")
     return ci_str, int(bottle_id_str), uid
 
+def parse_gemini_id(gemini_id: str):
+    print(f"Parsing Gemini ID: {gemini_id}")
+    global_bottle_id_str, uid = gemini_id.split("_")
+    return global_bottle_id_str, uid
+
 def get_global_bottle(globalbottles: list, global_id: int):
     for gb in globalbottles:
         if gb.global_id == global_id:
