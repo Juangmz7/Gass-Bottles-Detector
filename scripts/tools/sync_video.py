@@ -37,15 +37,15 @@ from ocr_machine import detect_and_draw_on_array, preprocess_for_ocr  # initiali
 
 # ================= CONFIG =================
 VIDEO_PATHS = [
-    "../output_video/cam1.mp4",
-    "../output_video/cam2.mp4",
-    "../output_video/cam3.mp4",
+    "output_video/cam1.mp4",
+    "output_video/cam2.mp4",
+    "output_video/cam3.mp4",
 ]
 
-DETECTION_MODEL_NAME = "train4"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general2"
-YOLO_MODEL_PATH = f"../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
-CLS_PATH = f"../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
+DETECTION_MODEL_NAME = "train2"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo12"
+YOLO_MODEL_PATH = f"runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
+CLS_PATH = f"runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 MODEL_PATH = YOLO_MODEL_PATH  # alias for legacy code
 
 CLS_IMGSZ = 480
@@ -53,7 +53,7 @@ CLS_BATCH = 1
 
 WINDOW_NAME = "3-View | Simple YOLO Tracker"
 PANEL_W, PANEL_H = 420, 280
-YOLO_DEVICE = 0 if cv2.cuda.getCudaEnabledDeviceCount() > 0 else "cpu"
+YOLO_DEVICE = "cpu"
 YOLO_IMGSZ = 480
 YOLO_CONF = 0.4
 DIST_THRESH = 100

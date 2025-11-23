@@ -39,12 +39,14 @@ def main():
     # List of input videos
     # Paths to the input videos which has been tested
     base_input = [
-        "../videos/14_55_back_left_cropped.mp4",
-        "../videos/14_55_front_cropped.mp4",
-        "../videos/14_55_top_cropped.mp4",
+        "videos/14_55_back_left_cropped.mp4",
+        "videos/14_55_front_cropped.mp4",
+        "videos/14_55_top_cropped.mp4",
+        "videos/14_32_front_cropped.mp4",
+        "videos/14_43_top_cropped(1).mp4",
     ]
 
-    base_output = "../output_video/cam{}.mp4"
+    base_output = "output_video/cam{}.mp4"
     duration = 20  # seconds
 
     # List of videos with their custom start times
@@ -52,6 +54,10 @@ def main():
         {"id": 1, "start_time": 3},
         {"id": 2, "start_time": 1},
         {"id": 3, "start_time": 5},
+        {"id": 4, "start_time": 1},
+        {"id": 5, "start_time": 1},
+
+
     ]
 
     # Process all videos in a loop
