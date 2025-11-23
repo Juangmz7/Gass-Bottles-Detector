@@ -1,0 +1,225 @@
+split,filename,label
+train,13_32_id_0tbc_back_right_1.jpg,old_model
+train,13_32_id_0tbc_back_right_2.jpg,old_model
+train,13_32_id_0tbc_back_right_3.jpg,old_model
+train,13_32_id_0tbc_front.jpg,old_model
+train,13_32_id_5tbc_back_right_1.jpg,old_model
+train,13_32_id_5tbc_back_right_2.jpg,old_model
+train,13_32_id_5tbc_back_right_3.jpg,old_model
+train,13_32_id_5tbc_front_1.jpg,old_model
+train,13_32_id_x0_back_right_1.jpg,dirty
+train,13_32_id_x1_back_right_1.jpg,damaged
+train,13_32_id_x4_front_1.jpg,dirty
+train,13_32_id_x6_back_right_1.jpg,dirty
+train,13_32_id_x_front_2.jpg,old_model
+train,13_44_id_122_back_left_crap_1.jpg,old_model
+train,13_44_id_122_back_left_crap_2.jpg,old_model
+train,13_44_id_122_front_crap_1.jpg,old_model
+train,13_44_id_122_front_crap_2.jpg,old_model
+train,14_32_id_143_back_left_1.jpg,old_model
+train,14_32_id_143_back_left_2.jpg,old_model
+train,14_32_id_143_back_right_1.jpg,old_model
+train,14_32_id_143_back_right_2.jpg,old_model
+train,14_32_id_143_front_1.jpg,old_model
+train,14_32_id_143_front_2.jpg,old_model
+train,14_32_id_144_back_left_1.jpg,damaged
+train,14_32_id_144_back_left_2.jpg,damaged
+train,14_32_id_144_back_right_1.jpg,damaged
+train,14_32_id_144_back_right_2.jpg,damaged
+train,14_32_id_144_front_3.jpg,damaged
+train,14_32_id_145_front_4.jpg,damaged
+train,14_32_id_40_back_right_1.jpg,dirty
+train,14_32_id_40_front.jpg,dirty
+train,14_32_id_40_front_2.jpg,dirty
+train,14_32_id_42_back_left_1.jpg,dirty
+train,14_32_id_42_back_right_1.jpg,dirty
+train,14_32_id_42_back_right_2.jpg,dirty
+train,14_32_id_46_front_1.jpg,dirty
+train,14_32_id_76_back_left_1.jpg,old_model
+train,14_32_id_76_back_left_2.jpg,old_model
+train,14_32_id_76_back_right_1.jpg,old_model
+train,14_32_id_76_back_right_2.jpg,old_model
+train,14_32_id_76_front_1.jpg,old_model
+train,14_32_id_76_front_2.jpg,old_model
+train,14_43_id_35_back_right_1.jpg,dirty
+train,14_43_id_39_back_left_1.jpg,damaged
+train,14_43_id_39_back_left_2.jpg,damaged
+train,14_43_id_39_back_right_1.jpg,damaged
+train,14_43_id_39_back_right_2.jpg,damaged
+train,14_43_id_39_front_1.jpg,damaged
+train,14_43_id_39_front_2.jpg,damaged
+train,14_43_id_84_back_left_1.jpg,old_model
+train,14_43_id_84_back_left_2.jpg,old_model
+train,14_43_id_84_back_right_1.jpg,old_model
+train,14_43_id_84_back_right_2.jpg,old_model
+train,14_43_id_84_front_1.jpg,old_model
+train,14_43_id_84_front_2.jpg,old_model
+train,14_43_id_99_back_left_1.jpg,old_model
+train,14_43_id_99_back_left_2.jpg,old_model
+train,14_43_id_99_back_right_1.jpg,old_model
+train,14_43_id_99_back_right_2.jpg,old_model
+train,14_43_id_99_back_right_3.jpg,old_model
+train,14_43_id_99_front_1.jpg,old_model
+train,14_43_id_99_front_2.jpg,old_model
+train,14_55_back_left_id_107_9612.jpg,old_model
+train,14_55_back_left_id_107_9630.jpg,old_model
+train,14_55_back_left_id_107_9648.jpg,old_model
+train,14_55_back_left_id_33_3096.jpg,dirty
+train,14_55_back_left_id_35_3240.jpg,old_model
+train,14_55_back_left_id_35_3258.jpg,old_model
+train,14_55_back_left_id_35_3276.jpg,old_model
+train,14_55_back_left_id_55_5094.jpg,old_model
+train,14_55_back_left_id_70_6390.jpg,dirty
+train,14_55_back_left_id_70_6408.jpg,dirty
+train,14_55_back_left_id_70_6426.jpg,dirty
+train,14_55_back_left_id_82_7416.jpg,damaged
+train,14_55_back_left_id_82_7434.jpg,damaged
+train,14_55_back_left_id_89_8010.jpg,old_model
+train,14_55_back_left_id_89_8028.jpg,old_model
+train,14_55_back_right_id_107_9612.jpg,old_model
+train,14_55_back_right_id_107_9630.jpg,old_model
+train,14_55_back_right_id_107_9648.jpg,old_model
+train,14_55_back_right_id_33_3096.jpg,dirty
+train,14_55_back_right_id_35_3240.jpg,old_model
+train,14_55_back_right_id_35_3258.jpg,old_model
+train,14_55_back_right_id_35_3276.jpg,old_model
+train,14_55_back_right_id_55_5076.jpg,old_model
+train,14_55_back_right_id_70_6390.jpg,dirty
+train,14_55_back_right_id_82_7416.jpg,old_model
+train,14_55_back_right_id_82_7434.jpg,old_model
+train,14_55_back_right_id_89_8010.jpg,old_model
+train,14_55_back_right_id_89_8028.jpg,old_model
+train,14_55_back_right_id_89_8046.jpg,old_model
+train,14_55_front_id_107_9612.jpg,old_model
+train,14_55_front_id_107_9630.jpg,old_model
+train,14_55_front_id_107_9648.jpg,old_model
+train,14_55_front_id_35_3240.jpg,old_model
+train,14_55_front_id_35_3258.jpg,old_model
+train,14_55_front_id_35_3276.jpg,old_model
+train,14_55_front_id_55_5076.jpg,old_model
+train,14_55_front_id_55_5094.jpg,old_model
+train,14_55_front_id_70_6390.jpg,dirty
+train,14_55_front_id_70_6408.jpg,dirty
+train,14_55_front_id_70_6426.jpg,dirty
+train,14_55_front_id_82_7416.jpg,old_model
+train,14_55_front_id_82_7434.jpg,old_model
+train,14_55_front_id_89_8010.jpg,old_model
+train,14_55_front_id_89_8028.jpg,old_model
+train,14_55_id_107_back_right_crap_2 (10).jpg,old_model
+train,14_55_id_107_back_right_crap_2 (2).png,old_model
+train,14_55_id_107_back_right_crap_2 (7).jpg,old_model
+train,14_55_id_107_back_right_crap_2 (8).jpg,old_model
+train,14_55_id_107_back_right_crap_2 (9).jpg,old_model
+train,14_55_id_107_front_crap_1.jpg,old_model
+train,14_55_id_107_front_crap_2.jpg,old_model
+train,14_55_id_33_back_right_crap_2 (11).jpg,dirty
+train,14_55_id_33_back_right_crap_2 (12).jpg,dirty
+train,14_55_id_33_back_right_crap_2 (13).jpg,dirty
+train,14_55_id_33_back_right_crap_2 (14).jpg,dirty
+train,14_55_id_33_back_right_crap_2 (15).jpg,dirty
+train,14_55_id_35_back_right_crap_2 (17).jpg,old_model
+train,14_55_id_35_back_right_crap_2 (18).jpg,old_model
+train,14_55_id_35_back_right_crap_2 (19).jpg,old_model
+train,14_55_id_35_back_right_no_hals_2.jpg,old_model
+train,14_55_id_35_front_1.jpg,old_model
+train,14_55_id_35_front_2.jpg,old_model
+train,14_55_id_55_back_right_crap_2 (20).jpg,old_model
+train,14_55_id_55_back_right_crap_2 (21).jpg,old_model
+train,14_55_id_55_front_1.jpg,old_model
+train,14_55_id_55_front_2.jpg,old_model
+train,14_55_id_59_back_right_tape_2 (22).jpg,damaged
+train,14_55_id_59_back_right_tape_2 (23).jpg,damaged
+train,14_55_id_59_back_right_tape_2 (24).jpg,damaged
+train,14_55_id_59_back_right_tape_2 (25).jpg,damaged
+train,14_55_id_59_front_tape_2 (25).jpg,damaged
+train,14_55_id_59_front_tape_3 (25).jpg,damaged
+train,14_55_id_70_back_right_vuil.jpg,damaged
+train,14_55_id_70_back_right_vuil_3.jpg,damaged
+train,14_55_id_70_back_right_vuil_5.jpg,damaged
+train,14_55_id_70_back_right_vuil_7.jpg,damaged
+train,14_55_id_70_front_vuil_1.jpg,old_model
+train,14_55_id_82_back_right_crap_2 (1).jpg,old_model
+train,14_55_id_82_back_right_crap_2 (30).jpg,old_model
+train,14_55_id_82_back_right_crap_2 (31).jpg,old_model
+train,14_55_id_82_back_right_crap_2 (32).jpg,old_model
+train,14_55_id_82_back_right_crap_2 (5).jpg,damaged
+train,14_55_id_82_back_right_crap_2 (6).jpg,damaged
+train,14_55_id_82_front_crap_1.jpg,old_model
+train,14_55_id_82_front_crap_2.jpg,old_model
+train,14_55_id_899_front_crap_1.jpg,old_model
+train,14_55_id_899_front_crap_2.jpg,old_model
+train,14_55_id_89_back_right_crap_2 (1).png,old_model
+train,14_55_id_89_back_right_crap_2 (2).jpg,old_model
+train,14_55_id_89_back_right_crap_2 (3).jpg,old_model
+train,14_55_id_89_back_right_crap_2 (4).jpg,old_model
+train,20250114_110827_cropped.jpg,old_model
+train,20250326_110923_cropped.jpg,old_model
+train,20250326_112218_cropped.jpg,damaged
+train,20250326_130853_cropped.jpg,other
+train,20250326_135340_cropped.jpg,old_model
+train,20250326_143209_cropped.jpg,old_model
+train,20250326_143708_cropped.jpg,old_model
+train,20250326_144137_cropped.jpg,old_model
+train,20250326_144141_cropped.jpg,old_model
+train,20250326_144154_cropped.jpg,damaged
+train,20250326_144627_cropped.jpg,damaged
+train,20250326_144942_cropped.jpg,old_model
+train,20250326_145047_cropped.jpg,old_model
+train,20250326_145749_cropped.jpg,old_model
+train,20250326_145936_cropped.jpg,damaged
+train,20250326_150043_cropped.jpg,old_model
+train,20250326_150104_cropped.jpg,old_model
+train,20250326_150109_cropped.jpg,old_model
+train,20250326_150217_cropped_id_107.jpg,old_model
+train,20250326_150220_cropped_id_107.jpg,old_model
+train,20250326_151237_cropped.jpg,old_model
+train,20250326_151318_cropped.jpg,old_model
+train,20250326_151327_cropped.jpg,old_model
+train,20250326_151329_cropped.jpg,old_model
+train,20250326_151332_cropped.jpg,damaged
+train,20250326_151335_cropped.jpg,old_model
+train,20250326_151345_cropped.jpg,old_model
+val,14_32_back_right_id_76_7488.jpg,old_model
+val,20250326_151348_cropped.jpg,old_model
+val,20250326_151351_cropped.jpg,old_model
+val,20250326_151354_cropped.jpg,damaged
+val,20250326_151358_cropped.jpg,old_model
+val,20250326_151400_cropped.jpg,old_model
+val,20250326_151605_cropped_id_300.jpg,old_model
+val,20250326_151607_cropped_id_300.jpg,old_model
+val,20250326_151612_cropped.jpg,old_model
+val,20250326_151659_cropped.jpg,old_model
+val,20250326_151702_cropped.jpg,old_model
+val,20250326_151706_cropped.jpg,old_model
+val,20250326_151838_cropped.jpg,other
+val,20250326_151857_cropped.jpg,old_model
+val,20250326_151929_cropped.jpg,old_model
+val,20250326_151935_cropped.jpg,old_model
+val,20250326_151937_cropped.jpg,old_model
+val,20250326_152001_cropped.jpg,other
+val,20250326_152004_cropped_id_200.jpg,other
+val,20250326_152012_cropped_id_200.jpg,other
+val,20250326_152015_cropped.jpg,other
+val,20250326_152022_cropped.jpg,old_model
+val,20250326_152120_cropped.jpg,old_model
+val,20250326_152139_cropped.jpg,old_model
+val,20250326_152149_cropped.jpg,old_model
+val,20250326_152157_cropped.jpg,damaged
+val,20250326_152159_cropped.jpg,old_model
+val,20250326_152206_cropped.jpg,old_model
+val,20250326_152208_cropped.jpg,old_model
+val,20250326_152210_cropped.jpg,old_model
+val,20250326_152213_cropped.jpg,old_model
+val,20250326_152216_cropped.jpg,damaged
+val,20250326_152218_cropped.jpg,old_model
+val,20250326_152221_cropped.jpg,old_model
+val,20250326_152223_cropped.jpg,damaged
+val,20250326_152304_cropped.jpg,old_model
+val,20250326_152307_cropped.jpg,old_model
+val,20250326_152313_cropped.jpg,old_model
+val,20250326_152315_cropped.jpg,old_model
+val,20250326_152320_cropped.jpg,old_model
+val,20250326_152325_cropped.jpg,old_model
+val,Afkeur 4_cropped.jpg,damaged
+val,Afkeur 5b_cropped.jpg,damaged
+val,cropped.jpg,old_model
