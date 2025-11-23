@@ -81,5 +81,3 @@ def gemini_worker(input_q, output_q, ready_evt):
             print("[GEMINI WORKER] output queue full – result dropped")
         except Exception as e:
             print(f"[GEMINI WORKER ERROR] {e}")
-
-

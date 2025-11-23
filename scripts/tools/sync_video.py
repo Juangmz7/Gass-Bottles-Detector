@@ -8,7 +8,7 @@ from datetime import datetime
 import multiprocessing as mp
 import time
 import re
-import queue as pyqueue
+import queue
 import warnings
 import uuid
 
@@ -19,7 +19,8 @@ from helper_classes import GasBottle, GlobalBottle
 
 # OCR helper symbols
 import ocr_machine as ocr
-# import google.generativeai as genai 
+import gemini_helper as genai 
+
 
 warnings.filterwarnings("ignore", category=UserWarning, module="torch")
 
@@ -35,8 +36,8 @@ VIDEO_PATHS = [
     "../output_video/cam3.mp4",
 ]
 
-DETECTION_MODEL_NAME = "train4"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general2"
+DETECTION_MODEL_NAME = "train"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo"
 YOLO_MODEL_PATH = f"../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
 CLS_PATH = f"../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 MODEL_PATH = YOLO_MODEL_PATH
@@ -66,57 +67,9 @@ os.makedirs(output_dir, exist_ok=True)
 
 csv_header = [
     "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-    "Detected_cams", "Color", "Prod_Year", "Tarra_Weight"
+    "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "ok/nok"
 ]
 
-# === OCR CONFIG ===
-OCR_ENABLED = True
-OCR_INTERVAL = 0.4
-ROI_DOWNSCALE = 0.6
-OCR_SKIP_AFTER = 3
-
-# === NEW: GEMINI CONFIG ===
-GEMINI_ENABLED = True
-GEMINI_INTERVAL = 2.0         # Seconds between Gemini calls (API is slower/costlier than OCR)
-GEMINI_SKIP_AFTER = 15        # Skip detection logic for this many frames after submission
-GEMINI_IMGSZ = 320            # Resize for API transmission (save bandwidth)
-
-# ================= WORKER FUNCTIONS =================
-
-def gemini_worker(input_q, output_q, ready_evt):
-    """
-    Dedicated process for LLM calls.
-    Input: (request_id, image_array)
-    Output: (request_id, result_string)
-    """
-    # Setup Gemini API here
-    # genai.configure(api_key="YOUR_KEY")
-    # model = genai.GenerativeModel('gemini-pro-vision')
-    
-    print("[GEMINI WORKER] Process started. API ready.")
-    ready_evt.set()
-
-    while True:
-        try:
-            item = input_q.get()
-            if item == "STOP":
-                break
-            
-            req_id, image = item
-            
-            # --- SIMULATE API CALL (Replace with actual code) ---
-            # 1. Convert CV2 image to PIL or Bytes
-            # 2. response = model.generate_content([prompt, img])
-            # 3. result_text = response.text
-            
-            time.sleep(0.5) # Simulating network latency
-            result_text = "Dangerous: Corrosion Detected" # Mock result
-            # ----------------------------------------------------
-
-            output_q.put((req_id, result_text))
-
-        except Exception as e:
-            print(f"[GEMINI ERR] {e}")
 
 # ================= MAIN =================
 def main():
@@ -158,9 +111,7 @@ def main():
     last_ocr_time = [0.0] * len(VIDEO_PATHS)
     ocr_skip_counters = [0] * len(VIDEO_PATHS)
     
-    # ### NEW: Gemini State ###
-    last_gem_time = [0.0] * len(VIDEO_PATHS)
-    gem_skip_counters = [0] * len(VIDEO_PATHS)
+    
 
     # --- MULTIPROCESSING SETUP ---
     
@@ -184,18 +135,19 @@ def main():
     gem_output_q = mp.Manager().Queue()
     gem_worker_proc = None
     
-    if GEMINI_ENABLED:
-        gem_evt = mp.Event()
-        gem_worker_proc = mp.Process(target=gemini_worker, args=(gem_input_q, gem_output_q, gem_evt))
-        gem_worker_proc.daemon = True
-        gem_worker_proc.start()
-        print(f"[INFO] Gemini Worker PID: {gem_worker_proc.pid}")
-        gem_evt.wait() # Wait for API init
 
     # Wait for OCR
     if OCR_ENABLED:
         for e in ocr_evts: e.wait()
         print(f"[INFO] {len(ocr_workers)} OCR workers ready.")
+
+    if GEMINI_ENABLED:
+        gem_evt = mp.Event()
+        gem_worker_proc = mp.Process(target=genai.gemini_worker, args=(gem_input_q, gem_output_q, gem_evt))
+        gem_worker_proc.daemon = True
+        gem_worker_proc.start()
+        print(f"[INFO] Gemini Worker PID: {gem_worker_proc.pid}")
+        gem_evt.wait() # Wait for API init
 
     try:
         while True:
@@ -213,6 +165,7 @@ def main():
             # 1. Collect OCR Results
             while not ocr_output_q.empty():
                 ocr_req_id, raw_text = ocr_output_q.get()
+                print(f"[OCR-RESULT] ID: {ocr_req_id}, Text: {raw_text}")
                 ci, bottle_id, _ = hf.parse_ocr_id(ocr_req_id)
                 bottle = hf.get_individual_gas_bottle(global_bottles, ci, bottle_id)
                 if bottle: 
@@ -223,25 +176,20 @@ def main():
                 gem_req_id, gem_result = gem_output_q.get()
                 print(f"[GEMINI-RESULT] ID: {gem_req_id}, Result: {gem_result}")
                 # Parsing ID: We use the same format "cam_bottle_uuid"
-                ci, bottle_id, _ = hf.parse_ocr_id(gem_req_id) 
+                global_bottle_id, uid = hf.parse_gemini_id(gem_req_id) 
                 
-                bottle = hf.get_individual_gas_bottle(global_bottles, ci, bottle_id)
+                bottle = hf.get_global_bottle(global_bottles, global_bottle_id)
                 if bottle:
-                    print(f"[GEMINI] Result for Cam{ci}-ID{bottle_id}: {gem_result}")
-                    # NOTE: Ensure your GasBottle class has this method or simply store it in a dict
-                    if hasattr(bottle, 'add_gemini_result'):
-                        bottle.add_gemini_result(gem_result)
-                    else:
-                        bottle.notes = f"Gemini: {gem_result}" # Fallback
+                    print(f"[GEMINI-RESPONSE-COLLECTED] Result for GlobalBottle{global_bottle_id}: {gem_result}")
+                    
+                    
 
             # ================= DETECTION LOOP =================
-            for ci, frame in enumerate(panels):
-                try:
-                    results = yolo_model.predict(frame, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)
-                    result = results[0]
-                except Exception:
-                    vis.append(frame)
-                    continue
+            # panels = list of frames (resized)
+            results = yolo_model.predict(panels, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)
+
+            for ci, result in enumerate(results):
+                frame = panels[ci]
 
                 current_detections = []
                 if result.boxes:
@@ -316,30 +264,10 @@ def main():
                                         last_ocr_time[ci] = now_ts
                                         ocr_skip_counters[ci] = OCR_SKIP_AFTER
                                         b.add_ocr_request(ocr_req_id)
-                                    except pyqueue.Full: pass
+                                    except queue.Full: pass
                             else:
                                 ocr_skip_counters[ci] = max(0, ocr_skip_counters[ci]-1)
 
-                            # B. Gemini Submission (NEW)
-                            if GEMINI_ENABLED and gem_skip_counters[ci] == 0:
-                                if (now_ts - last_gem_time[ci] > GEMINI_INTERVAL):
-                                    try:
-                                        # Prepare image for API
-                                        gem_img = cv2.resize(roi, (GEMINI_IMGSZ, GEMINI_IMGSZ))
-                                        
-                                        # Create ID
-                                        gem_req_id = f"{GasBottle.generate_cam_identifier(ci)}_{bottle_id}_{uuid.uuid4().hex[:6]}"
-                                        
-                                        # Submit
-                                        print(f"[INFO] Sending Cam{ci}-ID{bottle_id} to Gemini...")
-                                        gem_input_q.put_nowait((gem_req_id, gem_img))
-                                        
-                                        last_gem_time[ci] = now_ts
-                                        gem_skip_counters[ci] = GEMINI_SKIP_AFTER
-                                    except pyqueue.Full:
-                                        print("[WARN] Gemini Queue Full")
-                            else:
-                                gem_skip_counters[ci] = max(0, gem_skip_counters[ci]-1)
 
                     else:
                         # CREATE NEW
@@ -369,7 +297,7 @@ def main():
                         if hasattr(b_obj, 'notes') and b_obj.notes:
                             g_txt = f"| {b_obj.notes}"
 
-                    label = f"ID {det['matched_id']} {det['color']} {g_txt}"
+                    label = f"ID {det['matched_id']} {det['color']} {det['pred']} {g_txt}"
                     cv2.rectangle(frame, (x1, y1), (x2, y2), (0,255,0), 2)
                     hf.draw_label(frame, x1, y1-10, label)
                 
@@ -377,29 +305,31 @@ def main():
 
             # Log lost bottles
             
-            header = ["ObjectID", "Timestamp_in", "Timestamp_out", "Duration", "Detected_cams", "Color"]
-
             for gb in list(global_bottles):  # iterate copy since we remove
                 try:
                     if gb.is_stale(MAX_AGE):
-                        row = gb.get_global_log_data()
-                        hf.write_structured_data_to_csv(final_output_filepath, [row], header, mode='a')
+                        # hf.write_structured_data_to_csv(final_output_filepath, [row], header, mode='a')
                         if not gb.gemini_working:
+                            lines = []
                             for instance in gb.get_all_instances():
-                                output_text = f" Logged GasBottle Cam{instance.cam_id}_ID{instance.global_id}: {", ".join(instance.ocr_texts)} \n" 
+                                lines.append(
+                                    f"OCR results from Cam{instance.cam_id}: {', '.join(instance.ocr_texts)}\n"
+                                    "------------------\n"
+                                )
                                 # gemini_worker
-                                if GEMINI_ENABLED and not gb.gemini_working:
-                                    try:
-                                        # Create ID
-                                        gem_req_id = f"{GasBottle.generate_cam_identifier(f'{instance.global_id}_{uuid.uuid4().hex[:6]}')}"
-                                        
-                                        # Submit
-                                        print(f"[INFO] Sending bottle info from global bottle ID{instance.global_id} with request ID {gem_req_id} to Gemini...")
-                                        gem_input_q.put_nowait((gem_req_id, output_text))
-                                        
-                                        gb.gemini_working = True
-                                    except queue.Full:
-                                        print("[WARN] Gemini Queue Full")
+                            output_text = "".join(lines)
+                            if GEMINI_ENABLED and not gb.gemini_working:
+                                try:
+                                    # Create ID
+                                    gem_req_id = f'{gb.global_id}_{uuid.uuid4().hex[:6]}'
+                                    
+                                    # Submit
+                                    print(f"[INFO] Sending bottle info from global bottle ID{gb.global_id} with request ID {gem_req_id} to Gemini...")
+                                    gem_input_q.put_nowait((gem_req_id, output_text))
+                                    
+                                    gb.gemini_working = True
+                                except queue.Full:
+                                    print("[WARN] Gemini Queue Full")
                 except Exception as e:
                     print(f"[WARN] Logging failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")
                     
