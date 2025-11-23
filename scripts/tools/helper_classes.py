@@ -39,12 +39,10 @@ class GasBottle:
     def generate_cam_identifier(ci) -> str:
         """Return a short identifier for camera index (e.g., 0 -> 'A')."""
         if ci == 0:
-            return "e"
-        elif ci == 1:
             return "A"
-        elif ci == 2:
+        elif ci == 1:
             return "B"
-        elif ci == 3:
+        elif ci == 2:
             return "C"
         else:
             return f"error generate cam{ci}"
