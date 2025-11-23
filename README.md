@@ -1,64 +1,88 @@
 # Bottle Detection Project (AI Applications)
 
-The `README.md` in this repository holds the latest information about our work.  
-You can find here:
+De `README.md` in deze repository bevat de meest recente informatie over ons werk.  
+U vindt hier:
 
 ---
 
 ## Context of our project
-This project aims to automatically detect and classify gas bottles using AI.  
-The goal is to identify bottles that should not be refilled, for example bottles that have a dent in them or where the manufacturer is not correct.  
-The system uses video or image input and outputs either:
-- `1` → keep the bottle  
-- `0` → push the bottle out  
+Dit project is gericht op het automatisch detecteren en classificeren van gasflessen met behulp van AI.  
+Het doel is flessen te identificeren die niet opnieuw mogen worden gevuld, bijvoorbeeld flessen met deuken of een verkeerde fabrikant.  
+Het systeem gebruikt video- of afbeeldingsinvoer en geeft als uitvoer:
+- `1` → Hou de fles (OK / **FILL**)
+- `0` → Stoot de fles uit (**NOK** / **PUSH**)
 
 ---
 
 ## Customer requirements
-The main functional requirements are:
-- Detect bottles
-- Identify visible damage or dents
-- Identify if the bottle is from Primagaz BE or Benegas 
-- Check if the date is correct, <x 
-- Check the if the tarra weight is ok
-- Decide if the bottle is “OK” or “NOK”
+De belangrijkste functionele vereisten zijn:
+- Detecteer flessen
+- Identificeer zichtbare schade of deuken
+- Identificeer of de fles van Primagaz BE of Benegas is
+- Controleer of de datum correct is (<x jaar)
+- Controleer of het tarra-gewicht in orde is (OCR)
+- Bepaal de finale beslissing of de fles “OK” of “NOK” is (De **Super Classifier** logica).
 
 --- 
 
 ## General architecture of our algorithm
-1. Image/Video Capture – multiple cameras record bottles moving on a conveyor.
-2. Object Detection (YOLOv8n) – the AI model detects and classifies bottles (front/side/top views).
-3. Decision Logic – combines detections and classification results to produce a binary decision (`OK` or `NOK`).
-4. Output – visual feedback (bounding boxes with confidence scores) or automated signal to a pusher mechanism.
+1. **Image/Video Capture** – Meerdere camera's registreren flessen die op een transportband bewegen.
+2. **Object Detection (YOLOv8n)** – Het AI-model detecteert en volgt de fles.
+3. **Classification (YOLOv8n-cls)** – De uitgesneden fles (Region of Interest of ROI) wordt geclassificeerd als `OK` of `NOK`.
+4. **OCR (Optical Character Recognition)** – Leest het Tarra-gewicht en de datum.
+5. **Decision Logic (Sync Video)** – Combineert detectie, classificatie en OCR-resultaten voor de binaire beslissing (`FILL` of `PUSH`).
+6. **Output** – Finale metrieken (F2, Dangerous Fills, Tarra Stdev) worden berekend met behulp van het uitvoerlogboek.
 
-The model is based on YOLOv8n, fine-tuned with our own labeled dataset of gas bottles.
+Het model is gebaseerd op YOLOv8n, gefinetuned met onze eigen gelabelde dataset van gasflessen.
 
 ---
 
 ## Latest performance results
-After initial fine-tuning with approximately:
-- 200 training images
-- 41 validation images
-the model achieved:
+*(Resultaten van de `bottle_clf_yolo_general` run op de validatieset)*
 
-Metric     Value 
----------  ----- 
-Precision  ~0.90  -> Van alle detecties die het model als “gasfles” voorspelt, is ongeveer 90% effectief correct.
-Recall     ~0.99  -> Van alle echte flessen in de beelden herkent het model er 99% correct.
-mAP50      ~0.97  -> Een waarde van 0.97 toont aan dat het model zowel nauwkeurig als consistent detecteert, met weinig overlapfouten. Dus de bounding boxes zijn goed gepositioneerd
+### 1. Object Detection (YOLOv8n)
+Na initiële finetuning van het **YOLOv8n** detectiemodel:
+
+| Metriek                | Resultaat | Toelichting                                                                                                              |
+| :--------------------- | :-------- | :----------------------------------------------------------------------------------------------------------------------- |
+| **Accuracy (Overall)** | 99%       | De nauwkeurigheid van het detecteren van de fles.                                                                        |
+| **mAP50**              | ~0.97     | De waarde van 0.97 toont aan dat het model nauwkeurig en consistent detecteert, met goed gepositioneerde bounding boxes. |
+
+### 2. Classification (YOLOv8n-cls - OK/NOK)
+Dit model is getraind en geëvalueerd op **248 beelden** (43 NOK / 205 OK).
+
+| Metriek                | Resultaat   | Toelichting                                                                                                                                                                                                                                                                                                                                                                 |
+| :--------------------- | :---------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Accuracy (Overall)** | **83.47%**  | Algemene nauwkeurigheid op de validatieset.                                                                                                                                                                                                                                                                                                                                 |
+| **Recall (NOK)**       | **100.00%** | **Cruciale veiligheidsmetriek:** Alle 43 NOK-flessen werden correct geïdentificeerd (True Positives: 43 / False Negatives: 0). Er zijn geen gevaarlijke flessen gemist.                                                                                                                                                                                                     |
+| **Precision (NOK)**    | **51.19%**  | **Efficiëntieprobleem:** Slechts 51.19% van de als NOK gevlagde flessen waren ook echt NOK (41 False Positives). Dit wordt veroorzaakt door een sterke **databiase** waarbij het model bijna alle **groene flessen** als NOK classificeert. Dit wijst op een onevenwicht in de verdeling van de kleuren in de trainingsdata (groene OK-flessen zijn ondervertegenwoordigd). We hebben geprobeerd om meerdere groene OK's toe te voegen maar de groene flessen blijven als nok ge classified worden |
+| **F1 Score (NOK)**     | **67.72%**  | De gebalanceerde score voor de NOK klasse.                                                                                                                                                                                                                                                                                                                                  |
+
+
+
+### 3. Final Pipeline Metrics (Scripts/tools/sync_video.py)
+Dit zijn de end-to-end resultaten van de complete pijplijn (Detectie + Tracking + Classificatie + OCR) op de testvideo's. Deze cijfers meten de finale beslissing van het systeem (`FILL` of `PUSH`).
+
+| Metriek                         | Resultaat (Plaatsaanduiding) | Toelichting                                                                                                               |
+| :------------------------------ | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
+| **F2 Score**                    | **                     | De primaire score, die **Recall zwaarder weegt** dan Precision.                                                           |
+| **Dangerous Fills (FN)**      | **                     | Aantal flessen dat in werkelijkheid NOK was, maar als OK werd doorgelaten door de Super Classifier (veiligheidskritisch). |
+| **Tarra Weight Spread (Stdev)** | **                     |                            |
 
 ---
 
 ## Scripts and tools
 
-Script                          | Purpose                                      |
-------------------------        | -------------------------------------------- |
-scripts/train_model.py          | Trains the YOLOv8n model using `dataset.yaml`|
-scripts/test_model.py           | Runs detection on images or video clips      |
-scripts/train_classifier_too.py | Runs classification on images or video clips |
-scripts/video_cut.py            | Cuts long videos into short 20s test clips   |
-scripts/sync_video.py           | Detects from 3 different camera's showing and id per bottle |
-scripts/augmentation.py         | Transforms image for extra data to train your model |
+| Script                                             | Locatie          | Doel                                                                                                                             |
+| :------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/train/train.py`                           | `scripts/train/` | Traint het **YOLOv8n Detectiemodel**.                                                                                            |
+| `scripts/train/train_classifier.py`                | `scripts/train/` | Traint het **YOLOv8n Classificatiemodel** (General en Detailed).                                                                 |
+| `scripts/train/test_model.py`                      | `scripts/train/` | Voert snelle detectie of classificatie **inference** uit op een video of afbeelding.                                             |
+| `scripts/tools/extract_rois_for_classification.py` | `scripts/tools/` | **CRUCIAAL** Voorbereidingsstap: snijdt flessen uit (ROIs) op basis van detectie-labels om de classificatie datasets te creëren. |
+| `scripts/tools/save_fp_fn_and_detailed_metrics.py` | `scripts/tools/` | Evalueert de classifier op de validatieset, berekent metrics, en slaat de fouten (**FP/FN**) op voor visuele analyse.            |
+| `scripts/tools/sync_video.py`                      | `scripts/tools/` | De **Complete Pipeline** voor de finale beslissing per fles (Detectie, Tracking, Classificatie, OCR).                            |
+| `scripts/tools/ocr_machine.py`                     | `scripts/tools/` | Logica voor Tarra en Jaar OCR.                                                                                                   |
+| `scripts/tools/augmentation.py`                    | `scripts/tools/` | Scripts om de dataset te vergroten door middel van augmentatie.                                                                  |
 
 ### Required tools and libraries
 - Python 3.8+
@@ -68,24 +92,28 @@ scripts/augmentation.py         | Transforms image for extra data to train your 
 ---
 
 ## How to run 
-Train your detection model:
-python scripts/train_model.py
 
-Train your classifier model:
-python scripts/train_classifier_too.py
+### 2. Training
+* **Detectiemodel trainen:** `python scripts/train/train.py`
+* **Classificatiemodel trainen:** `python scripts/train/train_classifier.py` (Kies voor General of Detailed)
 
-Test your model:
-python scripts/test_model.py
+### 3. Evaluatie & Testen
+* **Nauwkeurige Metriek Evaluatie :** `python scripts/tools/save_fp_fn_and_detailed_metrics.py` 
+* **Snelle Visuele Test:** `python scripts/train/test_model.py` (Voer het script uit vanuit de project root)
+* **Sync.py** `python scripts/tools/sync_video.py` (Voer het script uit vanuit de project root)
 
-Test Sync with 3 camera's
-python scripts/sync_video.py
+
 
 ---
 
 ## Data
-The dataset is not stored in GitHub due to size limitations.  
-All training and validation images/videos must be added manually in a local `dataset/` or `videos/` folder.  
-These folders are listed in `.gitignore`.
 
+De dataset is niet opgeslagen in GitHub vanwege de omvang. Alle trainings- en validatiebeelden/video's moeten handmatig worden toegevoegd in een lokale `dataset/` of `videos/` folder.
 
+### Huidige Dataset Omvang
 
+| Dataset                              |                             | Train                              | Validation                       | Totaal                                                 |
+| :----------------------------------- | :------------------------------- | :--------------------------------- | :------------------------------- | :----------------------------------------------------- |
+| **Detectie**                         |  | **214 images**                     | **65 images**                    | 279 images                                             |
+| **Classificatie (General - OK/NOK)** |     | **1310 images** (790 OK / 520 NOK) | **248 images** (205 OK / 43 NOK) | 1558 images                                            |
+| **Classificatie (Detailed)**         |      | *Nog te labelen*                   | *Nog te labelen*                 | Voor analyse van `damaged`, `dirty`, `old_model`, etc. |
