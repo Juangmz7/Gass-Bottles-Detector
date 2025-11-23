@@ -30,7 +30,7 @@ def gemini_worker(input_q, output_q, ready_evt):
     # Only initialize API when NOT simulating
     if not GEMINI_SIMULATE:
         # Load key from env or config
-        client = genai.Client(api_key=os.getenv("GOOGLE_API_KEY"))
+        client = genai.Client(api_key="AIzaSyAX7qMVGZlSxUPQzQc8BgnvhQ6nob1iPNY")
         model_name = "gemini-2.5-flash"
         print("[GEMINI] Real API initialized")
     else:
@@ -45,6 +45,8 @@ def gemini_worker(input_q, output_q, ready_evt):
             break
 
         req_id, text_blob = req
+        print(f"[GEMINI WORKER] Processing request ID {req_id}")
+        print(f"[GEMINI WORKER] Text blob: {text_blob}")
 
         try:
             if GEMINI_SIMULATE:
@@ -59,16 +61,18 @@ def gemini_worker(input_q, output_q, ready_evt):
                 # ----------------------------------------------
                 # REAL GEMINI API CALL
                 # ----------------------------------------------
+                
                 response = client.models.generate_content(
                     model=model_name,
                     contents=(
-                        "Please extract the fill-year and the terra weight "
+                        f"I'll give you text detected on a gasbottle label please give me only the date it was filled in YYYY format The year should be in the past or present not future the current year is ({time.strftime('%Y')}) apart from this we need the terra weight of the bottle should look like this [number]kg, The date should be in the past the current date is (2024) (example answer: 1990,11kg)"
                         "from the following gas bottle text. "
                         "Format: YYYY,NNkg\n"
                         f"Text: {text_blob}"
                     )
                 )
                 result = response.text.strip()
+                print(f"[GEMINI - LIVEEEEEEEE - WORKER] Received response for req_id {req_id}: {result}")
 
             # Return correct format to main process
             output_q.put_nowait((req_id, result))
