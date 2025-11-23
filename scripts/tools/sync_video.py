@@ -50,12 +50,23 @@ YOLO_CONF = 0.4
 DIST_THRESH = 100
 MAX_AGE = 30
 
+# === OCR CONFIG ===
+OCR_ENABLED = True
+OCR_INTERVAL = 0.4
+ROI_DOWNSCALE = 0.6
+OCR_SKIP_AFTER = 3
+
+# === GEMINI CONFIG ===
+GEMINI_ENABLED = True
+GEMINI_SIMULATE = True  # ← switch this to False for real API
+
+
 output_dir = "output_data"
 os.makedirs(output_dir, exist_ok=True)
 
 csv_header = [
     "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-    "Detected_cams", "Color", "OCR_texts", "Gemini_Analysis"
+    "Detected_cams", "Color", "Prod_Year", "Tarra_Weight"
 ]
 
 # === OCR CONFIG ===
@@ -210,6 +221,7 @@ def main():
             # 2. Collect Gemini Results
             while not gem_output_q.empty():
                 gem_req_id, gem_result = gem_output_q.get()
+                print(f"[GEMINI-RESULT] ID: {gem_req_id}, Result: {gem_result}")
                 # Parsing ID: We use the same format "cam_bottle_uuid"
                 ci, bottle_id, _ = hf.parse_ocr_id(gem_req_id) 
                 
@@ -372,12 +384,22 @@ def main():
                     if gb.is_stale(MAX_AGE):
                         row = gb.get_global_log_data()
                         hf.write_structured_data_to_csv(final_output_filepath, [row], header, mode='a')
-                        for instance in gb.get_all_instances():
-                            output_text = f" Logged GasBottle Cam{instance.cam_id}_ID{instance.global_id}: {", ".join(instance.ocr_texts)} \n" 
-                            # gemini_worker
-                            
-                        
-                        return output_text
+                        if not gb.gemini_working:
+                            for instance in gb.get_all_instances():
+                                output_text = f" Logged GasBottle Cam{instance.cam_id}_ID{instance.global_id}: {", ".join(instance.ocr_texts)} \n" 
+                                # gemini_worker
+                                if GEMINI_ENABLED and not gb.gemini_working:
+                                    try:
+                                        # Create ID
+                                        gem_req_id = f"{GasBottle.generate_cam_identifier(f'{instance.global_id}_{uuid.uuid4().hex[:6]}')}"
+                                        
+                                        # Submit
+                                        print(f"[INFO] Sending bottle info from global bottle ID{instance.global_id} with request ID {gem_req_id} to Gemini...")
+                                        gem_input_q.put_nowait((gem_req_id, output_text))
+                                        
+                                        gb.gemini_working = True
+                                    except queue.Full:
+                                        print("[WARN] Gemini Queue Full")
                 except Exception as e:
                     print(f"[WARN] Logging failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")
                     
