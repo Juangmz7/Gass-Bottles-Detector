@@ -43,7 +43,7 @@ VIDEO_PATHS = [
 ]
 
 DETECTION_MODEL_NAME = "train2"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo12"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo16"
 YOLO_MODEL_PATH = f"runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
 CLS_PATH = f"runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 MODEL_PATH = YOLO_MODEL_PATH  # alias for legacy code
@@ -68,7 +68,7 @@ csv_header = [
     "Detected_cams", "Color", "Year"
 ]
 
-OCR_ENABLED = True
+OCR_ENABLED = False
 
 # === OCR skip config ===
 OCR_INTERVAL = 0.4            # seconds between submissions per camera      
