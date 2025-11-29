@@ -7,43 +7,41 @@ from ultralytics import YOLO
 from datetime import datetime
 import multiprocessing as mp
 import time
-import re
 import queue
 import warnings
 import uuid
+import re
 
-# ### NEW: Import Gemini (or your helper wrapper) ###
 # helpers
 import helper_functions as hf
 from helper_classes import GasBottle, GlobalBottle
 
 # OCR helper symbols
-import ocr_machine as ocr
-import gemini_helper as genai 
-
+import ocr_machine as ocr 
 
 warnings.filterwarnings("ignore", category=UserWarning, module="torch")
 
-# ===== Fix module import =====
+# ===== Fix module import (Gebaseerd op je structuur) =====
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
 # ================= CONFIG =================
+# PAS DIT AAN NAAR JE JUISTE PADEN
 VIDEO_PATHS = [
-    "../output_video/cam1.mp4",
-    "../output_video/cam2.mp4",
-    "../output_video/cam3.mp4",
+    "C:/Users/casma/Documents/AI Applications/gass_plaguetank/scripts/output_video/cam1-short.mp4",
+    "C:/Users/casma/Documents/AI Applications/gass_plaguetank/scripts/output_video/cam2-short.mp4",
+    "C:/Users/casma/Documents/AI Applications/gass_plaguetank/scripts/output_video/cam3-short.mp4",
 ]
 
-DETECTION_MODEL_NAME = "train"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo"
-YOLO_MODEL_PATH = f"../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
-CLS_PATH = f"../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
+DETECTION_MODEL_NAME = "train4"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general"
+YOLO_MODEL_PATH = f"../../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
+CLS_PATH = f"../../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 MODEL_PATH = YOLO_MODEL_PATH
 
 CLS_IMGSZ = 480
-WINDOW_NAME = "3-View | YOLO + OCR + Gemini"
+WINDOW_NAME = "3-View | YOLO + OCR (Optimized)"
 PANEL_W, PANEL_H = 420, 280
 YOLO_DEVICE = 0 if cv2.cuda.getCudaEnabledDeviceCount() > 0 else "cpu"
 YOLO_IMGSZ = 480
@@ -51,25 +49,68 @@ YOLO_CONF = 0.4
 DIST_THRESH = 100
 MAX_AGE = 30
 
-# === OCR CONFIG ===
+# === OCR CONFIG (OPTIMIZED) ===
 OCR_ENABLED = True
-OCR_INTERVAL = 0.4
+OCR_INTERVAL = 1.0        
 ROI_DOWNSCALE = 0.6
-OCR_SKIP_AFTER = 3
-
-# === GEMINI CONFIG ===
-GEMINI_ENABLED = True
-GEMINI_SIMULATE = True  # ← switch this to False for real API
-
+OCR_SKIP_AFTER = 5        
 
 output_dir = "output_data"
 os.makedirs(output_dir, exist_ok=True)
 
 csv_header = [
     "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-    "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "ok/nok"
+    "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "Status"
 ]
 
+# ================= NIEUWE AANPAK: "Greedy" Regex =================
+def extract_year_and_weight_regex(text_blob: str) -> tuple[str, str]:
+    """
+    V3 Aanpak: Pak ALLES wat op een gewicht lijkt.
+    We filteren de foute 'netto' waarden later in helper_classes.py.
+    """
+    year = "N/A"
+    weight = "N/A"
+    
+    # --- 1. GEWICHT (Weight) ---
+    # Pak elk getal gevolgd door 'kg' (met of zonder spatie/punt)
+    candidates = re.findall(r'(\d{1,4}[\.\,]?\d{0,2})\s*[kK][gG]', text_blob)
+    
+    found_weights = []
+    for val_str in candidates:
+        try:
+            val_clean = val_str.replace(',', '.')
+            val_float = float(val_clean)
+            
+            # FIX: 1066 -> 10.66 correctie blijft nodig
+            if val_float > 100: val_float /= 100.0
+            elif val_float > 40 and val_float < 100: val_float /= 10.0
+            
+            # Filter alleen pure ruis (< 3kg of > 50kg)
+            if 3.0 < val_float < 50.0:
+                found_weights.append(f"{val_float:.2f}kg")
+        except ValueError:
+            continue
+            
+    if found_weights:
+        weight = found_weights[0]
+    
+    # --- 2. JAARTAL (Year) ---
+    clean_text = re.sub(r'UN\s*1965', '', text_blob, flags=re.IGNORECASE)
+    year_matches = re.findall(r'\b(19\d{2}|20\d{2})\b', clean_text)
+    if year_matches:
+        plausible_years = []
+        for y_str in year_matches:
+            try:
+                y_int = int(y_str)
+                if 1990 <= y_int <= 2050:
+                    if y_int == 1965: continue 
+                    plausible_years.append(y_int)
+            except ValueError: continue
+        if plausible_years:
+            year = str(max(plausible_years))
+
+    return year, weight
 
 # ================= MAIN =================
 def main():
@@ -111,47 +152,27 @@ def main():
     last_ocr_time = [0.0] * len(VIDEO_PATHS)
     ocr_skip_counters = [0] * len(VIDEO_PATHS)
     
-    
-
     # --- MULTIPROCESSING SETUP ---
-    
-    # 1. OCR Workers
     ocr_input_q = mp.Queue(maxsize=128)
     ocr_output_q = mp.Manager().Queue()
     ocr_workers, ocr_evts = [], []
     
     if OCR_ENABLED:
-        OCR_COUNT = max(1, mp.cpu_count() - 2) # Reserve 1 core for Main, 1 for Gemini
+        OCR_COUNT = max(1, mp.cpu_count() - 1)
         for _ in range(OCR_COUNT):
             evt = mp.Event()
-            p = mp.Process(target=ocr.process_worker, args=(ocr_input_q, ocr_output_q, evt))
+            p = mp.Process(target=ocr.process_worker, args=(ocr_input_q, ocr_output_q, evt)) 
             p.daemon = True
             p.start()
             ocr_workers.append(p)
             ocr_evts.append(evt)
             
-    # 2. Gemini Worker (Single dedicated core)
-    gem_input_q = mp.Queue(maxsize=10) # Keep queue small to avoid backlog
-    gem_output_q = mp.Manager().Queue()
-    gem_worker_proc = None
-    
-
-    # Wait for OCR
-    if OCR_ENABLED:
         for e in ocr_evts: e.wait()
         print(f"[INFO] {len(ocr_workers)} OCR workers ready.")
 
-    if GEMINI_ENABLED:
-        gem_evt = mp.Event()
-        gem_worker_proc = mp.Process(target=genai.gemini_worker, args=(gem_input_q, gem_output_q, gem_evt))
-        gem_worker_proc.daemon = True
-        gem_worker_proc.start()
-        print(f"[INFO] Gemini Worker PID: {gem_worker_proc.pid}")
-        gem_evt.wait() # Wait for API init
-
     try:
         while True:
-            # Read frames
+            # Lees frames
             ok_frames = [cap.read() for cap in caps]
             if not all(k for k, _ in ok_frames): break
             raw_frames = [f for _, f in ok_frames]
@@ -160,32 +181,32 @@ def main():
             vis = []
             current_time = datetime.now()
 
-            # ================= ASYNC RESULT COLLECTION =================
-            
-            # 1. Collect OCR Results
+            # ================= OCR RESULTATEN COLLECTEREN =================
             while not ocr_output_q.empty():
                 ocr_req_id, raw_text = ocr_output_q.get()
                 print(f"[OCR-RESULT] ID: {ocr_req_id}, Text: {raw_text}")
-                ci, bottle_id, _ = hf.parse_ocr_id(ocr_req_id)
-                bottle = hf.get_individual_gas_bottle(global_bottles, ci, bottle_id)
+                
+                # Haal de bottle op
+                try:
+                    ci_str, bottle_id_str, _ = ocr_req_id.split('_')
+                    ci = int(ci_str.replace('Cam',''))
+                    bottle_id = int(bottle_id_str.replace('ID',''))
+                    bottle = trackers[ci].get(bottle_id)
+                except Exception:
+                    bottle = None
+                
                 if bottle: 
                     bottle.add_ocr_text(raw_text)
-
-            # 2. Collect Gemini Results
-            while not gem_output_q.empty():
-                gem_req_id, gem_result = gem_output_q.get()
-                print(f"[GEMINI-RESULT] ID: {gem_req_id}, Result: {gem_result}")
-                # Parsing ID: We use the same format "cam_bottle_uuid"
-                global_bottle_id, uid = hf.parse_gemini_id(gem_req_id) 
-                
-                bottle = hf.get_global_bottle(global_bottles, global_bottle_id)
-                if bottle:
-                    print(f"[GEMINI-RESPONSE-COLLECTED] Result for GlobalBottle{global_bottle_id}: {gem_result}")
                     
+                    # Regex extractie
+                    year, weight = extract_year_and_weight_regex(raw_text)
                     
+                    # TOEVOEGEN AAN HISTORIE (Niet overschrijven!)
+                    bottle.add_prediction(year, weight)
+                    
+                    print(f"[OCR-PARSED] Bottle{bottle_id} -> Year: {year}, Weight: {weight}")
 
-            # ================= DETECTION LOOP =================
-            # panels = list of frames (resized)
+            # ================= DETECTIE LOOP =================
             results = yolo_model.predict(panels, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)
 
             for ci, result in enumerate(results):
@@ -197,7 +218,6 @@ def main():
                     for box in boxes:
                         x1, y1, x2, y2 = map(int, box)
                         
-                        # Map coords to raw frame
                         raw_h, raw_w = raw_frames[ci].shape[:2]
                         sx, sy = raw_w / PANEL_W, raw_h / PANEL_H
                         rx1, ry1 = int(x1*sx), int(y1*sy)
@@ -205,7 +225,6 @@ def main():
                         
                         roi = raw_frames[ci][ry1:ry2, rx1:rx2]
                         
-                        # Classification
                         p_name, p_prob = "keep", 0.0
                         if roi.size > 0 and clf_model:
                              p_name, p_prob, _ = hf.classify_roi_bgr(roi, clf_model, imgsz=CLS_IMGSZ)
@@ -223,7 +242,7 @@ def main():
                         }
                         current_detections.append(det)
 
-                # TRACKING LOGIC
+                # TRACKING
                 matched_ids = set()
                 curr_trackers = trackers[ci]
                 
@@ -236,41 +255,31 @@ def main():
                         if d < best_dist: best_tid, best_dist = tid, d
                     
                     if best_tid is not None:
-                        # UPDATE EXISTING
                         b = curr_trackers[best_tid]
                         b.update(center=det["center"], timestamp=current_time, color=det["color"])
                         b.status = det["pred"]
                         det["matched_id"] = best_tid
                         matched_ids.add(best_tid)
                         
-                        # === LOGIC: SUBMIT TASKS (OCR & GEMINI) ===
+                        # OCR Trigger
                         now_ts = time.time()
                         bottle_id = best_tid
                         roi = det["roi"]
                         
                         if roi is not None and roi.size > 0:
-                            
-                            # A. OCR Submission
                             if OCR_ENABLED and ocr_skip_counters[ci] == 0:
                                 if (now_ts - last_ocr_time[ci] > OCR_INTERVAL):
                                     try:
-                                        # Resize for speed
                                         h, w = roi.shape[:2]
                                         roi_s = cv2.resize(roi, (int(w*ROI_DOWNSCALE), int(h*ROI_DOWNSCALE)))
-                                        
-                                        ocr_req_id = f"{GasBottle.generate_cam_identifier(ci)}_{bottle_id}_{uuid.uuid4().hex[:6]}"
+                                        ocr_req_id = f"Cam{ci}_ID{bottle_id}_{uuid.uuid4().hex[:6]}"
                                         ocr_input_q.put_nowait((ocr_req_id, roi_s))
-                                        
                                         last_ocr_time[ci] = now_ts
                                         ocr_skip_counters[ci] = OCR_SKIP_AFTER
-                                        b.add_ocr_request(ocr_req_id)
                                     except queue.Full: pass
                             else:
                                 ocr_skip_counters[ci] = max(0, ocr_skip_counters[ci]-1)
-
-
                     else:
-                        # CREATE NEW
                         new_id = next_id[ci]
                         next_id[ci] += 1
                         nb = GasBottle(new_id, det["center"], current_time, ci, det["color"])
@@ -289,67 +298,30 @@ def main():
                 # Draw
                 for det in current_detections:
                     x1, y1, x2, y2 = det["box"]
-                    # Try to get gemini result from tracker if available
-                    g_txt = ""
-                    if det["matched_id"]:
-                        # Assuming you store result in bottle.notes or similar
-                        b_obj = curr_trackers.get(det["matched_id"])
-                        if hasattr(b_obj, 'notes') and b_obj.notes:
-                            g_txt = f"| {b_obj.notes}"
+                    b_obj = curr_trackers.get(det["matched_id"])
+                    
+                    data_txt = ""
+                    if b_obj and (b_obj.prod_year != "N/A" or b_obj.tarra_weight != "N/A"):
+                        data_txt = f"| Y:{b_obj.prod_year} | W:{b_obj.tarra_weight}"
 
-                    label = f"ID {det['matched_id']} {det['color']} {det['pred']} {g_txt}"
+                    label = f"ID {det['matched_id']} {det['color']} {det['pred']} {data_txt}"
                     cv2.rectangle(frame, (x1, y1), (x2, y2), (0,255,0), 2)
                     hf.draw_label(frame, x1, y1-10, label)
                 
                 vis.append(frame)
 
-            # Log lost bottles
-            
-            for gb in list(global_bottles):  # iterate copy since we remove
-                try:
-                    if gb.is_stale(MAX_AGE):
-                        # hf.write_structured_data_to_csv(final_output_filepath, [row], header, mode='a')
-                        if not gb.gemini_working:
-                            lines = []
-                            for instance in gb.get_all_instances():
-                                lines.append(
-                                    f"OCR results from Cam{instance.cam_id}: {', '.join(instance.ocr_texts)}\n"
-                                    "------------------\n"
-                                )
-                                # gemini_worker
-                            output_text = "".join(lines)
-                            if GEMINI_ENABLED and not gb.gemini_working:
-                                try:
-                                    # Create ID
-                                    gem_req_id = f'{gb.global_id}_{uuid.uuid4().hex[:6]}'
-                                    
-                                    # Submit
-                                    print(f"[INFO] Sending bottle info from global bottle ID{gb.global_id} with request ID {gem_req_id} to Gemini...")
-                                    gem_input_q.put_nowait((gem_req_id, output_text))
-                                    
-                                    gb.gemini_working = True
-                                except queue.Full:
-                                    print("[WARN] Gemini Queue Full")
-                except Exception as e:
-                    print(f"[WARN] Logging failed for GlobalBottle {getattr(gb,'global_id','?')}: {e}")
+            hf.check_and_log_lost_bottles(global_bottles, final_output_filepath, MAX_AGE)
                     
-
             if vis:
                 cv2.imshow(WINDOW_NAME, cv2.hconcat(vis))
             if (cv2.waitKey(1) & 0xFF) == 27: break
 
     finally:
         print("[INFO] Stopping workers...")
-        # Stop OCR
         if OCR_ENABLED:
             for _ in ocr_workers: ocr_input_q.put("STOP")
             for p in ocr_workers: p.join()
             
-        # Stop Gemini
-        if GEMINI_ENABLED and gem_worker_proc:
-            gem_input_q.put("STOP")
-            gem_worker_proc.join()
-
         for cap in caps: cap.release()
         cv2.destroyAllWindows()
         hf.flush_and_log_all_global_bottles(global_bottles, final_output_filepath)
