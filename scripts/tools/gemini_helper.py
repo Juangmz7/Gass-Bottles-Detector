@@ -67,7 +67,8 @@ def gemini_worker(input_q, output_q, ready_evt):
                     contents=(
                         f"I'll give you text detected on a gasbottle label please give me only the date it was filled in YYYY format The year should be in the past or present not future the current year is ({time.strftime('%Y')}) apart from this we need the terra weight of the bottle should look like this [number]kg, The date should be in the past the current date is (2024) (example answer: 1990,11kg)"
                         "from the following gas bottle text. "
-                        "Format: YYYY,NNkg\n"
+                        "Format: JSON with values: Prod_Year: YYYY, Tarra_Weight: NNKg\n"
+                        "Give accurate values.\n"
                         f"Text: {text_blob}"
                     )
                 )
