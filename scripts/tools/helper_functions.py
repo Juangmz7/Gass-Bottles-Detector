@@ -206,6 +206,73 @@ def aggregate_global_bottle_row(gb, now=None, pred_threshold=0.6) -> Dict[str, A
     }
     return row
 
+def classify_batch_rois_bgr(rois_bgr, clf_model, imgsz=480):
+    """
+    Run classifier ONCE on a list of BGR ROIs.
+    Returns list of tuples: (pred_name, pred_prob, pred_idx)
+    """
+
+    if not rois_bgr:
+        return []
+
+    # Convert BGR → RGB for every ROI
+    rgb_batch = [cv2.cvtColor(r, cv2.COLOR_BGR2RGB) for r in rois_bgr]
+
+    # Single batched call
+    results = clf_model.predict(
+        source=rgb_batch,
+        imgsz=imgsz,
+        batch=len(rgb_batch),
+        verbose=False
+    )
+
+    preds_out = []
+
+    for res in results:
+        probs_obj = getattr(res, "probs", None)
+        pred_idx = None
+        pred_prob = 0.0
+
+        # Try top1 + top1conf (Ultralytics standard)
+        try:
+            top1 = getattr(probs_obj, "top1", None)
+            top1conf = getattr(probs_obj, "top1conf", None)
+
+            if top1 is not None:
+                if hasattr(top1, "cpu"):
+                    pred_idx = int(top1.cpu().numpy())
+                elif hasattr(top1, "numpy"):
+                    pred_idx = int(top1.numpy())
+                else:
+                    pred_idx = int(top1)
+                pred_prob = float(top1conf) if top1conf is not None else 1.0
+        except:
+            pred_idx = None
+
+        # Fallback: argmax over probs array
+        if pred_idx is None:
+            try:
+                arr = np.asarray(probs_obj.cpu().numpy()).ravel()
+            except:
+                arr = np.array([], dtype=float)
+
+            if arr.size > 0:
+                pred_idx = int(np.argmax(arr))
+                pred_prob = float(np.max(arr))
+            else:
+                pred_idx, pred_prob = 0, 0.0
+
+        # Resolve class name (same logic as classify_roi_bgr)
+        try:
+            names = clf_model.model.names if hasattr(clf_model, "model") else clf_model.names
+            pred_name = names.get(pred_idx, str(pred_idx)) if isinstance(names, dict) else names[pred_idx]
+        except:
+            pred_name = str(pred_idx)
+
+        preds_out.append((pred_name, pred_prob, pred_idx))
+
+    return preds_out
+
 
 def check_and_log_lost_bottles(global_bottles: List[GlobalBottle], csv_filepath: str, max_age: int):
     """
