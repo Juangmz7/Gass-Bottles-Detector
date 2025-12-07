@@ -1,3 +1,4 @@
+#gemini_helper.py
 from google import genai
 text = """- Text: '75', Confidence: 0.1712
 - Text: '(N 19655', Confidence: 0.6071

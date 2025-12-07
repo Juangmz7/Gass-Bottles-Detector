@@ -1,16 +1,41 @@
+"""
+Augment OK/NOK classification dataset with color-aware balancing.
+
+- Works on: dataset/dataset_classification/<split>/{ok,nok}
+- Filenames are expected like: "<color>_<status>_...jpg"
+  e.g. "green_ok_0001.jpg", "black_nok_track0002_frame000123_0001.jpg"
+
+- Only non-augmented files are used as bases (names WITHOUT "_aug_").
+- Augmented files are named like:
+    <color>_<status>_aug_<tag>_<idx>.jpg
+  where <tag> encodes which augmentations were applied
+  (e.g. "flip-bright-rot").
+
+You can control:
+- SPLITS   -> which dataset splits to process
+- FACTORS  -> target multipliers per (status, color)
+"""
+
 import cv2
-import os
 import random
-from glob import glob
-import numpy as np
 from pathlib import Path
-from collections import defaultdict
+import sys
+import numpy as np
+
+# --- import shared augmentation ops ---
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent  # project root
+
+# ensure we can import augmentation_ops when running as a script
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from augmentation_ops import IMG_EXTS, random_augment  # type: ignore
 
 # --- Paths ---
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent  # adjust if this script is elsewhere
-
 DATA_ROOT = ROOT / "dataset" / "dataset_classification"
+
+# which splits to process
 SPLITS = ["train"]   # add "val" if you also want to augment val
 
 STATUSES = ["ok", "nok"]
@@ -26,79 +51,6 @@ FACTORS = {
     ("nok", "black"): 1,
     ("nok", "grey"): 1,
 }
-
-IMG_EXTS = [".jpg", ".jpeg", ".png", ".bmp"]
-
-
-# --- augmentation helpers ---
-
-def aug_flip(img):
-    return cv2.flip(img, 1)
-
-
-def aug_brightness(img):
-    # brightness factor between 60% and 140%
-    factor = random.uniform(0.6, 1.4)
-    out = img.astype(np.float32) * factor
-    return np.clip(out, 0, 255).astype(np.uint8)
-
-
-def aug_rotate(img):
-    angle = random.uniform(-10, 10)  # small rotations
-    h, w = img.shape[:2]
-    M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
-    return cv2.warpAffine(
-        img, M, (w, h),
-        flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_REFLECT_101
-    )
-
-
-def aug_noise(img):
-    sigma = 8.0  # light noise
-    noise = np.random.normal(0, sigma, img.shape).astype(np.float32)
-    out = img.astype(np.float32) + noise
-    return np.clip(out, 0, 255).astype(np.uint8)
-
-
-def random_augment(img):
-    """
-    Apply a random combination of augmentations and return:
-      (augmented_image, tag_string)
-
-    tag_string encodes which transforms were applied, e.g. "flip-bright-rot".
-    """
-    out = img.copy()
-    applied = []
-
-    if random.random() < 0.7:
-        out = aug_flip(out)
-        applied.append("flip")
-    if random.random() < 0.7:
-        out = aug_brightness(out)
-        applied.append("bright")
-    if random.random() < 0.5:
-        out = aug_rotate(out)
-        applied.append("rot")
-    if random.random() < 0.3:
-        out = aug_noise(out)
-        applied.append("noise")
-
-    # guarantee at least one augmentation
-    if not applied:
-        op = random.choice(["flip", "bright", "rot", "noise"])
-        if op == "flip":
-            out = aug_flip(img)
-        elif op == "bright":
-            out = aug_brightness(img)
-        elif op == "rot":
-            out = aug_rotate(img)
-        elif op == "noise":
-            out = aug_noise(img)
-        applied = [op]
-
-    tag = "-".join(applied)
-    return out, tag
 
 
 # --- utils ---
@@ -226,6 +178,7 @@ def augment_bucket(split: str, status: str, color: str, factor: int):
 
             aug_img, tag = random_augment(img)
 
+            # ensure unique filename
             while True:
                 out_name = f"{color}_{status}_aug_{tag}_{idx:05d}{src_path.suffix.lower()}"
                 out_path = class_dir / out_name

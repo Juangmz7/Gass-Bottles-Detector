@@ -1,15 +1,39 @@
-# augment_detailed_balanced.py
-import cv2
-import os
+"""
+Balanced augmentation for detailed NOK classification dataset.
+
+Works on:
+    dataset/dataset_classification_detailed/<split>/<label>
+
+Labels / classes (example):
+    damaged, dirty, old_model, other
+
+It:
+- Scans each label folder to count base images.
+- For each label uses FACTORS[label] as a multiplier:
+    target_total = factor * original_count
+- Generates new augmented images named:
+    <label>_aug_<tag>_<idx>.jpg
+  where <tag> encodes the list of applied transforms.
+"""
+
 import random
-from glob import glob
-import numpy as np
 from pathlib import Path
+import sys
+from typing import List
+
+import cv2
+import numpy as np
+
+# --- import shared augmentation ops ---
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from augmentation_ops import IMG_EXTS, random_augment  # type: ignore
 
 # --- Paths ---
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent  # adjust if this script is elsewhere
-
 DATA_DETAILED = ROOT / "dataset" / "dataset_classification_detailed"
 
 SPLITS = ["train", "val"]
@@ -23,84 +47,11 @@ FACTORS = {
     # "ok" not touched here
 }
 
-IMG_EXTS = [".jpg", ".jpeg", ".png", ".bmp"]
-
-
-# --- augmentation helpers ---
-
-def aug_flip(img):
-    return cv2.flip(img, 1)
-
-
-def aug_brightness(img):
-    # brightness factor between 60% and 140%
-    factor = random.uniform(0.6, 1.4)
-    out = img.astype(np.float32) * factor
-    return np.clip(out, 0, 255).astype(np.uint8)
-
-
-def aug_rotate(img):
-    angle = random.uniform(-10, 10)  # small rotations
-    h, w = img.shape[:2]
-    M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
-    return cv2.warpAffine(
-        img, M, (w, h),
-        flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_REFLECT_101
-    )
-
-
-def aug_noise(img):
-    sigma = 8.0  # light noise
-    noise = np.random.normal(0, sigma, img.shape).astype(np.float32)
-    out = img.astype(np.float32) + noise
-    return np.clip(out, 0, 255).astype(np.uint8)
-
-
-def random_augment(img):
-    """
-    Apply a random combination of augmentations and return:
-      (augmented_image, tag_string)
-
-    tag_string encodes which transforms were applied, e.g. "flip-bright-rot".
-    """
-    out = img.copy()
-    applied = []
-
-    if random.random() < 0.7:
-        out = aug_flip(out)
-        applied.append("flip")
-    if random.random() < 0.7:
-        out = aug_brightness(out)
-        applied.append("bright")
-    if random.random() < 0.5:
-        out = aug_rotate(out)
-        applied.append("rot")
-    if random.random() < 0.3:
-        out = aug_noise(out)
-        applied.append("noise")
-
-    # guarantee at least one augmentation
-    if not applied:
-        op = random.choice(["flip", "bright", "rot", "noise"])
-        if op == "flip":
-            out = aug_flip(img)
-        elif op == "bright":
-            out = aug_brightness(img)
-        elif op == "rot":
-            out = aug_rotate(img)
-        elif op == "noise":
-            out = aug_noise(img)
-        applied = [op]
-
-    tag = "-".join(applied)
-    return out, tag
-
 
 # --- utils ---
 
-def list_images(folder: Path):
-    files = []
+def list_images(folder: Path) -> List[Path]:
+    files: List[Path] = []
     if not folder.exists():
         return files
     for ext in IMG_EXTS:

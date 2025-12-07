@@ -1,4 +1,4 @@
-                                                                                                                                                                # delete_train_dupes_from_val.py
+#delete_dupes.py                                                                                                                                                                # delete_train_dupes_from_val.py
 from pathlib import Path
 
 # Adjust this depending on where this script lives.
