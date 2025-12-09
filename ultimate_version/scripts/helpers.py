@@ -1,6 +1,16 @@
 import os
 import time
 
+import cv2
+
+from scripts.model_factory import ModelFactory
+from scripts.settings import CLASSIFIER_MODEL_PATH, DETECTION_MODEL_PATH
+
+
+# Load models
+detector_model = ModelFactory(DETECTION_MODEL_PATH)
+classifier_model = ModelFactory(CLASSIFIER_MODEL_PATH)
+
 def check_video_paths(video_paths):
     """Check if the provided video paths are valid."""
     for path in video_paths:
@@ -22,6 +32,5 @@ def process_frame(frame, video_index):
     time.sleep(0.100)  # Simulate processing delay
     
     # You can modify frame here
-    # frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
     return frame, result
