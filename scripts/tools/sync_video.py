@@ -28,7 +28,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="torch")
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-SHORT_VIDEO = True  # For testing with shorter video segments
+SHORT_VIDEO = False# For testing with shorter video segments
 VIDEO_DIR = "long version"
 if SHORT_VIDEO:
     VIDEO_DIR = "short version"
@@ -41,7 +41,7 @@ VIDEO_PATHS = [
 ]
 
 DETECTION_MODEL_NAME = "train4"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo"
+CLASSIFY_MODEL_NAME = "bottle_clf_yolo17"
 YOLO_MODEL_PATH = f"../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
 CLS_PATH = f"../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
 MODEL_PATH = YOLO_MODEL_PATH
