@@ -1,58 +1,42 @@
-import os
+from google import genai
 import time
+import os
 import queue
-import json
+# text = """--------------------------------------------------------------------
+# Logged GasBottle Cam0_ID1:
+# 15 , 9kg PRim, 15, P1SY rim, 9kg 195 PISY, P1SY 1965, @ PRiMAC, 75 LN P1SY 1965,, P4SY PRIMACA, (N 1965 PRIMAGAY, (N1955, {N1965 BRMAGAZ, 9 AMAGAZ, AGAZ, GAZ, GAZ, AZ, GAZ
+# --------------------------------------------------------------------
+# --------------------------------------------------------------------
+# Logged GasBottle Cam1_ID1:
+# PRIMAGAZ, 215 PRIMAGAZ, 215 PRIMAGAZ, PRIMAGAZ, 015 PRIMAGA, 015 RAGAZ PRI', 05 AGAZ, 05 GA, 05 RDMAGM
+# --------------------------------------------------------------------
+# --------------------------------------------------------------------
+# Logged GasBottle Cam2_ID1:
+# 9 UN1965 1 PROPAAN POPANE C15", UN1965 PANE PROS, 10 Un1965 8 3 PROPAAN PANE €15", 'UN1965 3 PANE, Un1965 { PROPAAN (615", 3 9 'UN1965 2 Propaat PANE 615", UN1965 8 PANE 615" 
+# """
+# client = genai.Client(api_key="")
+# response = client.models.generate_content(
+#     model="gemini-2.5-flash",
+#     contents=f"I'll give you text detected on a gasbottle label please give me only the date it was filled in YYYY format apart from this we need the terra weight of the bottle should look like this [number]kg, (example answer: 1990,11kg) Text:{text}",
+# )
+
+# print(response.text)
 
 
 def gemini_worker(input_q, output_q, ready_evt):
-    """
-    Background worker for Gemini.
-
-    Expects messages on input_q as:
-        (req_id: str, text_blob: str)
-
-    Puts results on output_q as:
-        (req_id: str, result_text: str)
-
-    Behavior is controlled by:
-        - GEMINI_SIMULATE env var ("1" = simulate, else real call)
-        - GEMINI_API_KEY env var when real mode
-    """
     print(f"[GEMINI WORKER] PID {os.getpid()} started")
+    from sync_video import GEMINI_SIMULATE
 
-    # --- config from env so we don't import sync_video here ---
-    simulate_flag = os.getenv("GEMINI_SIMULATE", "").strip()
-    GEMINI_SIMULATE = simulate_flag == "1"
-
-    if GEMINI_SIMULATE:
-        print("[GEMINI] Simulation mode enabled (no real API calls)")
-        client = None
-        model_name = None
-    else:
-        # Lazy import so main process can run without google-genai installed
-        try:
-            from google import genai
-        except ImportError as e:
-            print("[GEMINI] google-genai not installed. Set GEMINI_SIMULATE=1 if you want to simulate.")
-            # Signal ready so main process does not hang
-            ready_evt.set()
-            # Fail the worker gracefully
-            while True:
-                req = input_q.get()
-                if req == "STOP":
-                    print("[GEMINI WORKER] STOP received (no google-genai available)")
-                    break
-            return
-
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if not api_key:
-            print("[GEMINI] WARNING: GEMINI_API_KEY not set, worker will fail on requests.")
-        client = genai.Client(api_key=api_key)
+    # Only initialize API when NOT simulating
+    if not GEMINI_SIMULATE:
+        # Load key from env or config
+        client = genai.Client(api_key="AIzaSyAX7qMVGZlSxUPQzQc8BgnvhQ6nob1iPNY")
         model_name = "gemini-2.5-flash"
         print("[GEMINI] Real API initialized")
+    else:
+        print("[GEMINI] Simulation mode enabled (no API calls)")
 
-    # Let main process know we are ready
-    ready_evt.set()
+    ready_evt.set()  # Signal main process
 
     while True:
         req = input_q.get()
@@ -62,42 +46,39 @@ def gemini_worker(input_q, output_q, ready_evt):
 
         req_id, text_blob = req
         print(f"[GEMINI WORKER] Processing request ID {req_id}")
+        print(f"[GEMINI WORKER] Text blob: {text_blob}")
 
         try:
             if GEMINI_SIMULATE:
-                # --- Simulated latency + response ---
+                # ----------------------------------------------
+                # SIMULATE LATENCY + RESPONSE
+                # ----------------------------------------------
                 time.sleep(5.2)
-                result = json.dumps({
-                    "Prod_Year": "1995",
-                    "Tarra_Weight": "11kg",
-                    "simulated": True
-                })
+                result = "1995, 11kg (SIMULATED)"
                 print(f"[GEMINI WORKER] Simulated response for req_id {req_id}")
+            
             else:
-                # --- Real Gemini call ---
+                # ----------------------------------------------
+                # REAL GEMINI API CALL
+                # ----------------------------------------------
+                
                 response = client.models.generate_content(
                     model=model_name,
                     contents=(
-                        f"I'll give you text detected on a gasbottle label. "
-                        f"Please give me only the date it was filled in YYYY format. "
-                        f"The year should be in the past or present (current year is {time.strftime('%Y')}). "
-                        f"Apart from this we need the tarra weight of the bottle in the format NNk g, "
-                        f"e.g. 1990,11kg.\n"
-                        f"Return STRICT JSON: {{\"Prod_Year\":\"YYYY\",\"Tarra_Weight\":\"NNkg\"}}\n"
+                        f"I'll give you text detected on a gasbottle label please give me only the date it was filled in YYYY format The year should be in the past or present not future the current year is ({time.strftime('%Y')}) apart from this we need the terra weight of the bottle should look like this [number]kg, The date should be in the past the current date is (2024) (example answer: 1990,11kg)"
+                        "from the following gas bottle text. "
+                        "Format: JSON with values: Prod_Year: YYYY, Tarra_Weight: NNKg\n"
+                        "Give accurate values.\n"
                         f"Text: {text_blob}"
                     )
                 )
                 result = response.text.strip()
-                print(f"[GEMINI WORKER] Received response for req_id {req_id}: {result}")
+                print(f"[GEMINI - LIVEEEEEEEE - WORKER] Received response for req_id {req_id}: {result}")
 
-            # Return to main process
-            try:
-                output_q.put_nowait((req_id, result))
-            except queue.Full:
-                print("[GEMINI WORKER] output queue full – result dropped")
-
-            # small delay to avoid hammering the API
-            time.sleep(0.5)
-
+            # Return correct format to main process
+            output_q.put_nowait((req_id, result))
+            time.sleep(0.5)  # avoid rate limits
+        except queue.Full:
+            print("[GEMINI WORKER] output queue full – result dropped")
         except Exception as e:
             print(f"[GEMINI WORKER ERROR] {e}")
