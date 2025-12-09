@@ -212,9 +212,13 @@ __pycache__/
 *.pyc
 videos/
 output_video/
+
 *.pt
 *.mp4
 runs/
+
+!runs/classify/bottle_clf_yolo17
+
 *.cache
 
 # Output data
