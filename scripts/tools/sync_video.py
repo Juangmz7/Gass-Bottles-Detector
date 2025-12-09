@@ -7,7 +7,6 @@ from ultralytics import YOLO
 from datetime import datetime
 import multiprocessing as mp
 import time
-import re
 import queue
 import warnings
 import uuid
