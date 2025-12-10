@@ -1,7 +1,6 @@
 import easyocr
 import cv2
 import matplotlib.pyplot as plt
-import time
 
 def initialize_reader(lang_list=['en'], use_gpu=True):
     print("Initializing EasyOCR Reader...")

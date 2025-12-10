@@ -59,7 +59,7 @@ if str(HELPERS_DIR) not in sys.path:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import helper_functions as hf
+import scripts.tools.classes.helper_functions as hf
 from helper_classes import GasBottle  # we don't need GlobalBottle for single cam
 
 # ----------------- CONFIG -----------------

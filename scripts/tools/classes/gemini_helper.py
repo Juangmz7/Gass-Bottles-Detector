@@ -25,10 +25,10 @@ import queue
 
 def gemini_worker(input_q, output_q, ready_evt):
     print(f"[GEMINI WORKER] PID {os.getpid()} started")
-    from sync_video import GEMINI_SIMULATE
+    from config import Config
 
     # Only initialize API when NOT simulating
-    if not GEMINI_SIMULATE:
+    if not Config.GEMINI_SIMULATE:
         # Load key from env or config
         client = genai.Client(api_key="AIzaSyAX7qMVGZlSxUPQzQc8BgnvhQ6nob1iPNY")
         model_name = "gemini-2.5-flash"
@@ -49,7 +49,7 @@ def gemini_worker(input_q, output_q, ready_evt):
         print(f"[GEMINI WORKER] Text blob: {text_blob}")
 
         try:
-            if GEMINI_SIMULATE:
+            if Config.GEMINI_SIMULATE:
                 # ----------------------------------------------
                 # SIMULATE LATENCY + RESPONSE
                 # ----------------------------------------------
@@ -66,9 +66,11 @@ def gemini_worker(input_q, output_q, ready_evt):
                     model=model_name,
                     contents=(
                         f"I'll give you text detected on a gasbottle label please give me only the date it was filled in YYYY format The year should be in the past or present not future the current year is ({time.strftime('%Y')}) apart from this we need the terra weight of the bottle should look like this [number]kg, The date should be in the past the current date is (2024) (example answer: 1990,11kg)"
-                        "from the following gas bottle text. "
+                        "from the following gas bottle text. Be realistic with the data provided and the most accurate as possible"
+                        "Take into account that tarra is a float so it will be number,number in most cases"
                         "Format: JSON with values: Prod_Year: YYYY, Tarra_Weight: NNKg\n"
                         "Give accurate values.\n"
+                        "In case you cannot formulate a correct answer, just fill the field with a ?"
                         f"Text: {text_blob}"
                     )
                 )
