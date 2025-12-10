@@ -69,7 +69,7 @@ def gemini_worker(input_q, output_q, ready_evt):
                         "from the following gas bottle text. Be realistic with the data provided and the most accurate as possible"
                         "Take into account that tarra is a float so it will be number,number in most cases"
                         "Format: JSON with values: Prod_Year: YYYY, Tarra_Weight: NNKg\n"
-                        "Give accurate values.\n"
+                        "Give accurate values, if not clear just send null values.\n"
                         f"Text: {text_blob}"
                     )
                 )

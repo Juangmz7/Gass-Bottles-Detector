@@ -6,7 +6,7 @@ class GasBottle:
     Represents a single tracked bottle on a single camera.
     """
 
-    def __init__(self, global_id: int, center: tuple, timestamp_in: datetime, cam_id: int, color: str = "N/A", status: str = "ok"):
+    def __init__(self, global_id: int, center: tuple, timestamp_in: datetime, cam_id: int, color: str = "N/A", status: str = ""):
         # camera-local global id (assigned per-camera)
         self.global_id = int(global_id)
         # unique id for the instance
@@ -172,19 +172,20 @@ class GlobalBottle:
         """
         all_seen_statuses = set()
 
-        for b in self.instances.values():
-            if hasattr(b, 'status_history'):
-                all_seen_statuses.update(b.status_history)
+        for bottle in self.instances.values():
+            if hasattr(bottle, 'status_history'):
+                print(f"Bottle status gloval: {bottle.status_history}")
+                all_seen_statuses.update(bottle.status_history)
             else:
-                all_seen_statuses.add(getattr(b, "status", "ok"))
+                all_seen_statuses.add(getattr(bottle, "status", "ok"))
 
         # Normalize strings
         clean_statuses = {str(s).lower() for s in all_seen_statuses}
 
-        if "nok" in clean_statuses in clean_statuses:
-            return "nok"
+        if "nok" in clean_statuses:
+            return "PUSH"
         
-        return "ok"
+        return "FILL"
     
     # Add this method to GlobalBottle
     def has_pending_ocr(self) -> bool:

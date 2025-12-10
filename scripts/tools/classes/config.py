@@ -1,8 +1,9 @@
 
 from pathlib import Path
 import sys
-import cv2
 import warnings
+
+import torch
 
 
 warnings.filterwarnings("ignore", category=UserWarning, module="torch")
@@ -29,7 +30,7 @@ class Config:
     CLS_IMGSZ = 480
     WINDOW_NAME = "3-View | YOLO + OCR + Gemini"
     PANEL_W, PANEL_H = 420, 280
-    YOLO_DEVICE = 0 if cv2.cuda.getCudaEnabledDeviceCount() > 0 else "cpu"
+    YOLO_DEVICE = 0 if torch.cuda.is_available() else "cpu"    # Output the selected device
     YOLO_IMGSZ = 480
     YOLO_CONF = 0.4
     DIST_THRESH = 100
@@ -48,5 +49,5 @@ class Config:
 
     CSV_HEADER = [
         "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-        "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "ok/nok"
+        "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "PUSH/FILL"
     ]

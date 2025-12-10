@@ -41,17 +41,23 @@ class CSVLogger:
                 cams_str = f'"{", ".join(map(str, cams))}"'
                 
                 color = gb.get_dominant_color()
+                status = gb.get_global_status()
+
                 prod_year = getattr(gb, 'prod_year', 'N/A')
+                if prod_year == "": 
+                    prod_year = "?"
+
                 tarra = getattr(gb, 'tarra_weight', 'N/A')
-                ok_nok = gb.get_global_status()
+                if tarra == "": 
+                    tarra = "?"
 
                 row = [
                     f"ObjectID{gb.global_id}", t_in, t_out, duration,
-                    cams_str, color, prod_year, tarra, ok_nok
+                    cams_str, color, prod_year, tarra, status
                 ]
                 writer.writerow(row)
                 
             self.saved_ids.add(gb.global_id)
-            print(f"[CSV] Saved Bottle {gb.global_id} Status: {ok_nok}")
+            print(f"[CSV] Saved Bottle {gb.global_id} Status: {status}")
         except Exception as e:
             print(f"[ERR] Failed to write CSV: {e}")

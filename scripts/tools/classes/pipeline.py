@@ -134,7 +134,7 @@ class Pipeline:
                 
                 roi = raw_frame[ry1:ry2, rx1:rx2]
                 
-                p_name, p_prob = "ok", 0.0
+                p_name, p_prob = "N/A", 0.0
                 if roi.size > 0 and self.clf_model:
                      p_name, p_prob, _ = hf.classify_roi_bgr(roi, self.clf_model, imgsz=Config.CLS_IMGSZ)
 
@@ -164,6 +164,7 @@ class Pipeline:
                 d = np.hypot(cx - b.cx, cy - b.cy)
                 if d < best_dist: best_tid, best_dist = tid, d
             
+            # If the bottle detected is not new
             if best_tid is not None:
                 b = curr_trackers[best_tid]
                 b.update(center=det["center"], timestamp=current_time, color=det["color"], status=det["pred"])
