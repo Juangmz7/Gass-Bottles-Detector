@@ -115,11 +115,14 @@ class WorkerManager:
                     try:
                         clean_json = gem_result.replace("```json", "").replace("```", "").strip()
                         data = json.loads(clean_json)
-                        bottle.prod_year = data.get("Prod_Year", "N/A")
+                        bottle.year = data.get("Expire_year", "N/A")
                         bottle.tarra_weight = data.get("Tarra_Weight", "N/A")
+
+                        # Update the bottle status depending on the tarra and year
+                        bottle.processOcrResults(bottle.year, bottle.tarra_weight)
                     except Exception as e:
                         if not is_shutdown: print(f"[WARN] Failed to parse Gemini JSON: {e}")
-                        bottle.prod_year = "Error"
+                        bottle.year = "Error"
                         bottle.tarra_weight = "Error"
 
                     if is_shutdown:

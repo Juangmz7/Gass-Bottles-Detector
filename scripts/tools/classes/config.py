@@ -49,5 +49,5 @@ class Config:
 
     CSV_HEADER = [
         "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-        "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "PUSH/FILL"
+        "Detected_cams", "Color", "Year", "Tarra_Weight", "Status"
     ]

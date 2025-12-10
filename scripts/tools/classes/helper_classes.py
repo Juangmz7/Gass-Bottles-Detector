@@ -51,7 +51,7 @@ class GasBottle:
         if text:
             self.ocr_texts.append(text)
 
-    def update(self, center: tuple, timestamp: datetime, color: str = "N/A", status: str = "ok"):
+    def update(self, center: tuple, timestamp: datetime, color: str = "N/A", status: str = ""):
         """Called when a detection matches this bottle. Resets age and updates fields."""
         self.cx, self.cy = center
         self.last_seen = timestamp
@@ -148,6 +148,29 @@ class GlobalBottle:
         if not insts:
             return None
         return max(b.last_seen for b in insts)
+    
+    def processOcrResults(self, year: str, tarra_weight: str):
+
+        any_bottle: GasBottle = next(iter(self.instances.values()))
+
+    
+        # Bussiness logic for year
+        if year == "N/A" or year == None:
+            any_bottle.status_history.add("nok")
+            return
+        
+        # Bussiness logic for weight
+        if tarra_weight == "N/A" or tarra_weight == None:
+            any_bottle.status_history.add("nok")
+            return
+
+        invalidYear = int(year) <= 2025
+        if invalidYear:
+            any_bottle.status_history.add("nok")
+            return
+            
+        any_bottle.status_history.add("ok")
+
 
     def is_stale(self, max_age_threshold: int) -> bool:
         """
@@ -183,9 +206,9 @@ class GlobalBottle:
         clean_statuses = {str(s).lower() for s in all_seen_statuses}
 
         if "nok" in clean_statuses:
-            return "PUSH"
+            return "Push"
         
-        return "FILL"
+        return "Fill"
     
     # Add this method to GlobalBottle
     def has_pending_ocr(self) -> bool:

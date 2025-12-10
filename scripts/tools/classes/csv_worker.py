@@ -43,17 +43,17 @@ class CSVLogger:
                 color = gb.get_dominant_color()
                 status = gb.get_global_status()
 
-                prod_year = getattr(gb, 'prod_year', 'N/A')
-                if prod_year == "": 
-                    prod_year = "?"
+                year = getattr(gb, 'year', 'N/A')
+                if year == "N/A" or year == None: 
+                    year = "?"
 
                 tarra = getattr(gb, 'tarra_weight', 'N/A')
-                if tarra == "": 
+                if tarra == "N/A" or tarra == None: 
                     tarra = "?"
 
                 row = [
                     f"ObjectID{gb.global_id}", t_in, t_out, duration,
-                    cams_str, color, prod_year, tarra, status
+                    cams_str, color, year, tarra, status
                 ]
                 writer.writerow(row)
                 
