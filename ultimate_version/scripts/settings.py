@@ -11,7 +11,7 @@ CLASSIFIER_MODEL_PATH = f"runs/classify/{CLASSIFIER_MODEL_NAME}/weights/best.pt"
 # use short or long version of the video files
 SHORT_VIDEO = False # For testing with shorter video segments
 
-SKIP_FRAMES = 0  # Number of frames to skip for faster processing
+SKIP_FRAMES = 1  # Number of frames to skip for faster processing
 
 VIDEO_DIR = "long version"
 if SHORT_VIDEO:
