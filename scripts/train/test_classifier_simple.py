@@ -1,5 +1,4 @@
 import cv2
-import sys
 from pathlib import Path
 from ultralytics import YOLO
 
@@ -8,8 +7,8 @@ def main():
     script_dir = Path(__file__).resolve().parent
     project_root = script_dir.parent.parent
     
-    video_path = project_root / "output_video" / "14_55_front_cropped.mp4"
-    model_path = project_root / "runs" / "classify" / "train2" / "weights" / "best.pt"
+    video_path = project_root / "output_video" / "long version" / "cam2.mp4"
+    model_path = project_root / "runs" / "classify" / "bottle_clf_yolo" / "weights" / "best.pt"
 
     print(f"Project root: {project_root}")
     print(f"Looking for video: {video_path}")

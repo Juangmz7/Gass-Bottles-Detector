@@ -70,7 +70,6 @@ def gemini_worker(input_q, output_q, ready_evt):
                         "Take into account that tarra is a float so it will be number,number in most cases"
                         "Format: JSON with values: Prod_Year: YYYY, Tarra_Weight: NNKg\n"
                         "Give accurate values.\n"
-                        "In case you cannot formulate a correct answer, just fill the field with a ?"
                         f"Text: {text_blob}"
                     )
                 )
