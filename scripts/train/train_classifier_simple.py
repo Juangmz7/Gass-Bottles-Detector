@@ -16,7 +16,7 @@ def main():
 
     results = model.train(
         data=str(data_path), 
-        epochs=20,
+        epochs=5,
         imgsz=480,
         batch=16,          
         workers=4,         

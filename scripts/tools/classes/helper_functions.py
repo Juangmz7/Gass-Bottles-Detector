@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from datetime import datetime
 from typing import List, Dict, Any
-from helper_classes import GasBottle, GlobalBottle
+from .helper_classes import GasBottle, GlobalBottle
 import os
 # from scripts.tools.gemini_helper import gemini_worker
 

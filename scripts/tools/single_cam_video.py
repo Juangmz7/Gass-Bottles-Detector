@@ -60,7 +60,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import scripts.tools.classes.helper_functions as hf
-from helper_classes import GasBottle  # we don't need GlobalBottle for single cam
+from scripts.tools.classes.helper_classes import GasBottle
 
 # ----------------- CONFIG -----------------
 
@@ -100,19 +100,82 @@ CSV_HEADER = [
 
 # ----------------- UTILS -----------------
 
+
+def find_latest_file(root: Path, pattern: str) -> Path | None:
+    """Return newest file matching pattern under root (recursive)."""
+    candidates = list(root.rglob(pattern)) if root.exists() else []
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+def find_latest_yolo_run(base_dir: Path) -> Path | None:
+    """
+    Find newest run folder under base_dir that contains weights/best.pt.
+    Works for runs/detect and runs/classify.
+    """
+    if not base_dir.exists():
+        return None
+
+    best_paths = list(base_dir.rglob("weights/best.pt"))
+    if not best_paths:
+        return None
+
+    newest_best = max(best_paths, key=lambda p: p.stat().st_mtime)
+    # Return the run folder (e.g., .../train3)
+    return newest_best.parents[1]  # weights/best.pt -> weights -> <run>
+
+def resolve_video_path(video_path: Path) -> Path:
+    """Use VIDEO_PATH if it exists, otherwise pick latest mp4 in output_video."""
+    if video_path.exists():
+        return video_path
+
+    out_root = ROOT / "output_video"
+    latest = find_latest_file(out_root, "*.mp4")
+    if latest is None:
+        raise FileNotFoundError(
+            f"Video not found: {video_path}\n"
+            f"And no .mp4 files found under: {out_root}"
+        )
+    print(f"[WARN] Video not found: {video_path}")
+    print(f"[INFO] Using latest video: {latest}")
+    return latest
+
+def resolve_model_path(model_path: Path, kind: str, preferred_name: str) -> Path:
+    """
+    Use model_path if exists. Otherwise pick latest runs/<kind>/*/weights/best.pt.
+    kind: 'detect' or 'classify'
+    """
+    if model_path.exists():
+        return model_path
+
+    base = ROOT / "runs" / kind
+    latest_run = find_latest_yolo_run(base)
+    if latest_run is None:
+        raise FileNotFoundError(
+            f"Model not found: {model_path}\n"
+            f"And no weights/best.pt found under: {base}"
+        )
+
+    chosen = latest_run / "weights" / "best.pt"
+    print(f"[WARN] {kind} model '{preferred_name}' not found at: {model_path}")
+    print(f"[INFO] Using latest {kind} run: {latest_run.name} -> {chosen}")
+    return chosen
+
+
 def ensure_files():
-    missing = False
-    if not VIDEO_PATH.exists():
-        print(f"[ERROR] Video not found: {VIDEO_PATH}")
-        missing = True
-    if not YOLO_MODEL_PATH.exists():
-        print(f"[ERROR] YOLO detector model not found: {YOLO_MODEL_PATH}")
-        missing = True
-    if not CLS_PATH.exists():
-        print(f"[ERROR] Classifier model not found: {CLS_PATH}")
-        missing = True
-    if missing:
-        sys.exit(1)
+    global VIDEO_PATH, YOLO_MODEL_PATH, CLS_PATH, DETECTION_MODEL_NAME, CLASSIFY_MODEL_NAME
+
+    # --- resolve video ---
+    VIDEO_PATH = resolve_video_path(VIDEO_PATH)
+
+    # --- resolve detector ---
+    YOLO_MODEL_PATH = resolve_model_path(YOLO_MODEL_PATH, "detect", DETECTION_MODEL_NAME)
+    # Update name if we fell back
+    DETECTION_MODEL_NAME = YOLO_MODEL_PATH.parents[2].name  # runs/detect/<name>/weights/best.pt
+
+    # --- resolve classifier ---
+    CLS_PATH = resolve_model_path(CLS_PATH, "classify", CLASSIFY_MODEL_NAME)
+    CLASSIFY_MODEL_NAME = CLS_PATH.parents[2].name  # runs/classify/<name>/weights/best.pt
 
 
 def draw_label(bg, x, y, txt, scale=0.6, thick=1, fg=(255, 255, 255), bgc=(0, 0, 0)):

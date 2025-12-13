@@ -7,7 +7,7 @@ def main():
     script_dir = Path(__file__).resolve().parent
     project_root = script_dir.parent.parent
     
-    video_path = project_root / "output_video" / "long version" / "cam2.mp4"
+    video_path = project_root / "output_video" / "cam2.mp4"
     model_path = project_root / "runs" / "classify" / "bottle_clf_yolo" / "weights" / "best.pt"
 
     print(f"Project root: {project_root}")
