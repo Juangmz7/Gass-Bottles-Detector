@@ -1,331 +1,381 @@
-from pathlib import Path
-import os
-import sys
 import cv2
 import numpy as np
+import os
+import sys
+import time
+import re
+import torch
 from ultralytics import YOLO
 from datetime import datetime
-import multiprocessing as mp
-import time
-import queue
-import warnings
-import uuid
-import re
-
-# helpers
-import helper_functions as hf
-from helper_classes import GasBottle, GlobalBottle
-
-# OCR helper symbols
-import ocr_machine as ocr 
-
-warnings.filterwarnings("ignore", category=UserWarning, module="torch")
-
-# ===== Fix module import (Gebaseerd op je structuur) =====
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+import pytesseract
+pytesseract.pytesseract.tesseract_cmd = r'/opt/homebrew/bin/tesseract'
 
 
-# ================= CONFIG =================
-# PAS DIT AAN NAAR JE JUISTE PADEN
+# ================= CONFIGURATIE =================
+# Pas de paden aan naar jouw mappen
 VIDEO_PATHS = [
-    "C:/Users/casma/Documents/AI Applications/gass_plaguetank/scripts/output_video/cam1-short.mp4",
-    "C:/Users/casma/Documents/AI Applications/gass_plaguetank/scripts/output_video/cam2-short.mp4",
-    "C:/Users/casma/Documents/AI Applications/gass_plaguetank/scripts/output_video/cam3-short.mp4",
+    "../output_video/cam1.mp4",
+    "../output_video/cam2.mp4",
+    "../output_video/cam3.mp4",
 ]
+# Modellen
+YOLO_DETECT_PATH = "../../runs/detect/train2/weights/best.pt"
+YOLO_CLASSIFY_PATH = "../../runs/classify/train2/weights/best.pt"
 
-DETECTION_MODEL_NAME = "train4"
-CLASSIFY_MODEL_NAME = "bottle_clf_yolo_general"
-YOLO_MODEL_PATH = f"../../runs/detect/{DETECTION_MODEL_NAME}/weights/best.pt"
-CLS_PATH = f"../../runs/classify/{CLASSIFY_MODEL_NAME}/weights/best.pt"
-MODEL_PATH = YOLO_MODEL_PATH
+# Output
+OUTPUT_CSV = "output_data/final_results.csv"
+OUTPUT_DIR = "output_data"
 
-CLS_IMGSZ = 480
-WINDOW_NAME = "3-View | YOLO + OCR (Optimized)"
-PANEL_W, PANEL_H = 420, 280
-YOLO_DEVICE = 0 if cv2.cuda.getCudaEnabledDeviceCount() > 0 else "cpu"
-YOLO_IMGSZ = 480
-YOLO_CONF = 0.4
-DIST_THRESH = 100
-MAX_AGE = 30
+# Instellingen
+CONF_THRESH = 0.4       # Zekerheid van detectie
+IOU_THRESH = 0.5        # Voor tracking overlap
+MAX_DISAPPEARED = 15    # Hoeveel frames mag een fles weg zijn voor we hem 'finishen'
+FRAME_SKIP = 2          # Sla frames over voor snelheid (2 = elk 2e frame verwerken)
 
-# === OCR CONFIG (OPTIMIZED) ===
-OCR_ENABLED = True
-OCR_INTERVAL = 1.0        
-ROI_DOWNSCALE = 0.6
-OCR_SKIP_AFTER = 5        
+# ================= CLEANING & OCR LOGICA =================
+try:
+    import pytesseract
+    # Als tesseract niet in je PATH staat, uncomment en pas aan:
+    # pytesseract.pytesseract.tesseract_cmd = r'/usr/local/bin/tesseract'
+except ImportError:
+    print("Installeer pytesseract: pip install pytesseract")
+    sys.exit()
 
-output_dir = "output_data"
-os.makedirs(output_dir, exist_ok=True)
-
-csv_header = [
-    "ObjectID", "Timestamp_in", "Timestamp_out", "Duration",
-    "Detected_cams", "Color", "Prod_Year", "Tarra_Weight", "Status"
-]
-
-# ================= NIEUWE AANPAK: "Greedy" Regex =================
-def extract_year_and_weight_regex(text_blob: str) -> tuple[str, str]:
+def get_best_ocr_data(roi_img, bottle_id="debug"):
     """
-    V3 Aanpak: Pak ALLES wat op een gewicht lijkt.
-    We filteren de foute 'netto' waarden later in helper_classes.py.
+    Probeert tekst te lezen met meerdere filters en slaat debug beelden op.
     """
+    if roi_img is None or roi_img.size == 0:
+        return "N/A", "N/A"
+
+    # Maak debug map
+    debug_dir = "debug_ocr"
+    os.makedirs(debug_dir, exist_ok=True)
+
+    # Converteer naar grijs
+    gray = cv2.cvtColor(roi_img, cv2.COLOR_BGR2GRAY)
+    
+    # METHODE 1: Simpele Vergroting (Vaak het beste voor scherpe video)
+    scale = 3.0
+    gray_resized = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    
+    # METHODE 2: Thresholding (Zwart/Wit maken)
+    # We maken 2 varianten: eentje 'zacht' (alleen grijs) en eentje 'hard' (zwart/wit)
+    thresh_hard = cv2.threshold(gray_resized, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    
+    # We proberen Tesseract op BEIDE beelden
+    images_to_try = [
+        ("gray", gray_resized),
+        ("thresh", thresh_hard)
+    ]
+    
+    raw_text_combined = ""
+    
+    # Config: PSM 6 is goed voor blokken tekst, PSM 11 is goed voor losse tekst
+    custom_config = r'--psm 11 -c tessedit_char_whitelist="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.,abcdefghijklmnopqrstuvwxyz "'
+
+    for name, img in images_to_try:
+        # Sla op om te checken (alleen de eerste keer per fles om spam te voorkomen)
+        # Je kunt dit checken in de map 'debug_ocr'
+        cv2.imwrite(f"{debug_dir}/id_{bottle_id}_{name}.jpg", img)
+
+        text = pytesseract.image_to_string(img, config=custom_config)
+        raw_text_combined += " " + text
+
+    # Debug print: Wat ziet Tesseract ECHT?
+    clean_debug = raw_text_combined.replace('\n', ' ').strip()
+    if len(clean_debug) > 0:
+        print(f"[DEBUG ID {bottle_id}] RAW OCR: '{clean_debug}'")
+    
+    # --- REGEX PARSING (Iets soepeler) ---
+    text_upper = raw_text_combined.upper().replace('\n', ' ')
+    
+    # Veelvoorkomende OCR fouten fixen
+    text_upper = text_upper.replace('O', '0').replace('I', '1').replace('Z', '2').replace('S', '5')
+    
     year = "N/A"
     weight = "N/A"
+
+    # 1. Gewicht zoeken (zoekt nu ook naar getallen die 'alleen staan' als er kg achter staat)
+    # Patroon: "14.5 KG", "14,5", "TARE 14.5"
+    # We pakken alle getallen met een punt/komma
+    numbers = re.findall(r'(\d{1,2}[\.,]\d{1,2})', text_upper)
     
-    # --- 1. GEWICHT (Weight) ---
-    # Pak elk getal gevolgd door 'kg' (met of zonder spatie/punt)
-    candidates = re.findall(r'(\d{1,4}[\.\,]?\d{0,2})\s*[kK][gG]', text_blob)
-    
-    found_weights = []
-    for val_str in candidates:
+    for num_str in numbers:
         try:
-            val_clean = val_str.replace(',', '.')
-            val_float = float(val_clean)
-            
-            # FIX: 1066 -> 10.66 correctie blijft nodig
-            if val_float > 100: val_float /= 100.0
-            elif val_float > 40 and val_float < 100: val_float /= 10.0
-            
-            # Filter alleen pure ruis (< 3kg of > 50kg)
-            if 3.0 < val_float < 50.0:
-                found_weights.append(f"{val_float:.2f}kg")
-        except ValueError:
-            continue
-            
-    if found_weights:
-        weight = found_weights[0]
+            val = float(num_str.replace(',', '.'))
+            # Filter op logische waarden voor gasflessen (tussen 4kg en 40kg)
+            if 4.0 <= val <= 45.0:
+                weight = f"{val}kg"
+                break # We nemen de eerste logische waarde
+        except: continue
+
+    # 2. Jaar zoeken
+    # Zoekt naar 19xx of 20xx
+    years = re.findall(r'(19\d{2}|20\d{2})', text_upper)
+    valid_years = []
+    for y in years:
+        yi = int(y)
+        # UN 1965 is GEEN jaar, dat is een gas-code
+        if 1990 <= yi <= 2035 and yi != 1965:
+            valid_years.append(yi)
     
-    # --- 2. JAARTAL (Year) ---
-    clean_text = re.sub(r'UN\s*1965', '', text_blob, flags=re.IGNORECASE)
-    year_matches = re.findall(r'\b(19\d{2}|20\d{2})\b', clean_text)
-    if year_matches:
-        plausible_years = []
-        for y_str in year_matches:
-            try:
-                y_int = int(y_str)
-                if 1990 <= y_int <= 2050:
-                    if y_int == 1965: continue 
-                    plausible_years.append(y_int)
-            except ValueError: continue
-        if plausible_years:
-            year = str(max(plausible_years))
+    if valid_years:
+        year = str(max(valid_years)) # Meest recente jaar is waarschijnlijk keuringsjaar
 
     return year, weight
 
-# ================= MAIN =================
+# ================= INTELLIGENTE TRACKER CLASS =================
+class BottleTracker:
+    def __init__(self, start_id, start_box, frame_img, start_cls):
+        self.id = start_id
+        self.box = start_box # [x1, y1, x2, y2]
+        self.center = self._get_center(start_box)
+        
+        # We houden bij welke classificatie (OK/NOK) het vaakst voorkomt
+        self.class_votes = {start_cls: 1} 
+        
+        # We bewaren de "Beste Foto" van deze fles
+        self.best_roi = self._extract_roi(frame_img, start_box)
+        self.best_score = self._calc_quality_score(start_box, frame_img.shape)
+        
+        self.disappeared_count = 0
+        self.is_processed = False # Zodat we niet dubbel wegschrijven
+
+    def _get_center(self, box):
+        return (int((box[0]+box[2])/2), int((box[1]+box[3])/2))
+
+    def _extract_roi(self, frame, box):
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = [int(v) for v in box]
+        return frame[max(0,y1):min(h,y2), max(0,x1):min(w,x2)]
+
+    def _calc_quality_score(self, box, frame_shape):
+        # Score is combinatie van grootte (hoe groter hoe beter) 
+        # en centraliteit (midden van scherm is scherper/minder vervormd)
+        fh, fw = frame_shape[:2]
+        x1, y1, x2, y2 = box
+        area = (x2-x1) * (y2-y1)
+        
+        cx, cy = self._get_center(box)
+        dist_from_center = np.hypot(cx - fw/2, cy - fh/2)
+        
+        # Formule: Veel punten voor grootte, strafpunten voor afstand tot centrum
+        return area - (dist_from_center * 50)
+
+    def update(self, new_box, frame_img, new_cls):
+        self.disappeared_count = 0
+        self.box = new_box
+        self.center = self._get_center(new_box)
+        
+        # Stemmen voor classificatie
+        self.class_votes[new_cls] = self.class_votes.get(new_cls, 0) + 1
+        
+        # Is dit een betere foto dan we al hadden?
+        new_score = self._calc_quality_score(new_box, frame_img.shape)
+        if new_score > self.best_score:
+            self.best_score = new_score
+            self.best_roi = self._extract_roi(frame_img, new_box)
+
+    def mark_missing(self):
+        self.disappeared_count += 1
+
+    def get_final_status(self):
+        # Geeft de status terug met de meeste stemmen
+        return max(self.class_votes, key=self.class_votes.get)
+
+# ================= MAIN LOOP =================
 def main():
-    hf.ensure_files(VIDEO_PATHS, MODEL_PATH, CLS_PATH)
+    # 1. Setup
+    if not os.path.exists(OUTPUT_DIR): os.makedirs(OUTPUT_DIR)
+    
+    # CSV Header Klaarzetten
+    with open(OUTPUT_CSV, 'w') as f:
+        f.write("Camera_ID,Bottle_ID,Status,Prod_Year,Tare_Weight,Processed_At\n")
 
-    try:
-        mp.set_start_method("spawn", force=True)
-    except RuntimeError:
-        pass
+    # M2 Chip activeren
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    print(f"🚀 Gestart op device: {device}")
 
-    # --- Load Models ---
-    print(f"[INFO] Loading detector...")
-    yolo_model = YOLO(MODEL_PATH)
-    yolo_model.to(device=YOLO_DEVICE)
+    print("⏳ Modellen laden...")
+    model_det = YOLO(YOLO_DETECT_PATH).to(device)
+    model_cls = YOLO(YOLO_CLASSIFY_PATH).to(device) if os.path.exists(YOLO_CLASSIFY_PATH) else None
 
-    print(f"[INFO] Loading classifier...")
-    try:
-        clf_model = YOLO(str(CLS_PATH)) if os.path.exists(CLS_PATH) else None
-        clf_model.to(device=YOLO_DEVICE) if clf_model else None
-    except Exception as e:
-        print(f"[WARN] No Classifier: {e}")
-        clf_model = None
-
-    # --- Video Setup ---
     caps = [cv2.VideoCapture(p) for p in VIDEO_PATHS]
-    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(WINDOW_NAME, PANEL_W * len(VIDEO_PATHS), PANEL_H)
+    trackers_per_cam = [{} for _ in VIDEO_PATHS] # Lijst van dicts {id: BottleTracker}
+    next_id_per_cam = [1] * len(VIDEO_PATHS)
 
-    trackers = [{} for _ in VIDEO_PATHS]
-    next_id = [1] * len(VIDEO_PATHS)
-    
-    # --- Global Logging ---
-    ts = datetime.now().strftime("%Y-%m-%d_%Hh%Mm")
-    final_output_filepath = os.path.join(output_dir, f'M{DETECTION_MODEL_NAME}_{ts}.csv')
-    hf.write_structured_data_to_csv(final_output_filepath, [], csv_header, mode='w')
-    global_bottles = []
-
-    # --- Process State ---
-    last_ocr_time = [0.0] * len(VIDEO_PATHS)
-    ocr_skip_counters = [0] * len(VIDEO_PATHS)
-    
-    # --- MULTIPROCESSING SETUP ---
-    ocr_input_q = mp.Queue(maxsize=128)
-    ocr_output_q = mp.Manager().Queue()
-    ocr_workers, ocr_evts = [], []
-    
-    if OCR_ENABLED:
-        OCR_COUNT = max(1, mp.cpu_count() - 1)
-        for _ in range(OCR_COUNT):
-            evt = mp.Event()
-            p = mp.Process(target=ocr.process_worker, args=(ocr_input_q, ocr_output_q, evt)) 
-            p.daemon = True
-            p.start()
-            ocr_workers.append(p)
-            ocr_evts.append(evt)
-            
-        for e in ocr_evts: e.wait()
-        print(f"[INFO] {len(ocr_workers)} OCR workers ready.")
+    frame_idx = 0
 
     try:
         while True:
-            # Lees frames
-            ok_frames = [cap.read() for cap in caps]
-            if not all(k for k, _ in ok_frames): break
-            raw_frames = [f for _, f in ok_frames]
+            # Lees frames van alle camera's
+            frames = []
+            for cap in caps:
+                ret, frame = cap.read()
+                if ret: frames.append(frame)
             
-            panels = [hf.letterbox(f, PANEL_W, PANEL_H) for f in raw_frames]
-            vis = []
-            current_time = datetime.now()
+            if len(frames) < len(caps): 
+                print("Einde video's.")
+                break
 
-            # ================= OCR RESULTATEN COLLECTEREN =================
-            while not ocr_output_q.empty():
-                ocr_req_id, raw_text = ocr_output_q.get()
-                print(f"[OCR-RESULT] ID: {ocr_req_id}, Text: {raw_text}")
+            frame_idx += 1
+            if frame_idx % FRAME_SKIP != 0: continue # Snelheidswinst
+
+            # ---------------- STAP 1: DETECTIE (Batch) ----------------
+            # We sturen alle frames tegelijk naar de GPU
+            det_results = model_det(frames, verbose=False, device=device, conf=CONF_THRESH)
+            
+            # We bereiden een lijst voor om classificatie in batch te doen (sneller)
+            rois_to_classify = []
+            roi_map = [] # (cam_index, tracking_id)
+
+            # ---------------- STAP 2: TRACKING & UPDATE ----------------
+            for i, result in enumerate(det_results):
+                current_frame = frames[i]
+                active_trackers = trackers_per_cam[i]
                 
-                # Haal de bottle op
-                try:
-                    ci_str, bottle_id_str, _ = ocr_req_id.split('_')
-                    ci = int(ci_str.replace('Cam',''))
-                    bottle_id = int(bottle_id_str.replace('ID',''))
-                    bottle = trackers[ci].get(bottle_id)
-                except Exception:
-                    bottle = None
+                # Haal boxen op
+                detections = result.boxes.xyxy.cpu().numpy() if result.boxes else []
                 
-                if bottle: 
-                    bottle.add_ocr_text(raw_text)
-                    
-                    # Regex extractie
-                    year, weight = extract_year_and_weight_regex(raw_text)
-                    
-                    # TOEVOEGEN AAN HISTORIE (Niet overschrijven!)
-                    bottle.add_prediction(year, weight)
-                    
-                    print(f"[OCR-PARSED] Bottle{bottle_id} -> Year: {year}, Weight: {weight}")
+                # Match detections met bestaande trackers (Euclidean distance)
+                used_trackers = set()
+                used_detections = set()
 
-            # ================= DETECTIE LOOP =================
-            results = yolo_model.predict(panels, imgsz=YOLO_IMGSZ, conf=YOLO_CONF, verbose=False)
-
-            for ci, result in enumerate(results):
-                frame = panels[ci]
-
-                current_detections = []
-                if result.boxes:
-                    boxes = result.boxes.xyxy.cpu().numpy()
-                    for box in boxes:
-                        x1, y1, x2, y2 = map(int, box)
+                if len(detections) > 0:
+                    # Simpele matching logic
+                    for det_idx, box in enumerate(detections):
+                        cx = (box[0] + box[2]) / 2
+                        cy = (box[1] + box[3]) / 2
                         
-                        raw_h, raw_w = raw_frames[ci].shape[:2]
-                        sx, sy = raw_w / PANEL_W, raw_h / PANEL_H
-                        rx1, ry1 = int(x1*sx), int(y1*sy)
-                        rx2, ry2 = int(x2*sx), int(y2*sy)
+                        best_tid = None
+                        min_dist = 10000
+
+                        for tid, tracker in active_trackers.items():
+                            if tid in used_trackers: continue
+                            dist = np.hypot(cx - tracker.center[0], cy - tracker.center[1])
+                            if dist < 150: # Threshold in pixels
+                                if dist < min_dist:
+                                    min_dist = dist
+                                    best_tid = tid
                         
-                        roi = raw_frames[ci][ry1:ry2, rx1:rx2]
-                        
-                        p_name, p_prob = "keep", 0.0
-                        if roi.size > 0 and clf_model:
-                             p_name, p_prob, _ = hf.classify_roi_bgr(roi, clf_model, imgsz=CLS_IMGSZ)
+                        if best_tid is not None:
+                            # Update bestaande tracker later (na classificatie)
+                            roi = active_trackers[best_tid]._extract_roi(current_frame, box)
+                            if roi.size > 0:
+                                rois_to_classify.append(roi)
+                                roi_map.append({'cam': i, 'tid': best_tid, 'box': box, 'new': False})
+                            used_trackers.add(best_tid)
+                            used_detections.add(det_idx)
+                        else:
+                            # Nieuwe tracker
+                            new_id = next_id_per_cam[i]
+                            next_id_per_cam[i] += 1
+                            
+                            # We moeten hem eerst classificeren voordat we het object aanmaken
+                            # Dus we slaan de info even op
+                            x1, y1, x2, y2 = map(int, box)
+                            roi = current_frame[y1:y2, x1:x2]
+                            if roi.size > 0:
+                                rois_to_classify.append(roi)
+                                roi_map.append({'cam': i, 'tid': new_id, 'box': box, 'new': True})
 
-                        color = hf.get_dominant_color(roi) if roi.size > 0 else "N/A"
+                # Markeer vermiste trackers
+                for tid in active_trackers:
+                    if tid not in used_trackers:
+                        active_trackers[tid].mark_missing()
 
-                        det = {
-                            "center": ((x1+x2)/2, (y1+y2)/2),
-                            "box": (x1, y1, x2, y2),
-                            "color": color,
-                            "pred": p_name,
-                            "prob": p_prob,
-                            "matched_id": None,
-                            "roi": roi
-                        }
-                        current_detections.append(det)
-
-                # TRACKING
-                matched_ids = set()
-                curr_trackers = trackers[ci]
+            # ---------------- STAP 3: CLASSIFICATIE (Batch) ----------------
+            if len(rois_to_classify) > 0 and model_cls:
+                cls_preds = model_cls(rois_to_classify, verbose=False, device=device)
                 
-                for det in current_detections:
-                    cx, cy = det["center"]
-                    best_tid, best_dist = None, DIST_THRESH
+                for idx, pred in enumerate(cls_preds):
+                    info = roi_map[idx]
+                    cam_idx = info['cam']
+                    tid = info['tid']
+                    box = info['box']
                     
-                    for tid, b in curr_trackers.items():
-                        d = np.hypot(cx - b.cx, cy - b.cy)
-                        if d < best_dist: best_tid, best_dist = tid, d
+                    # Haal resultaat op
+                    status_label = pred.names[pred.probs.top1]
                     
-                    if best_tid is not None:
-                        b = curr_trackers[best_tid]
-                        b.update(center=det["center"], timestamp=current_time, color=det["color"])
-                        b.status = det["pred"]
-                        det["matched_id"] = best_tid
-                        matched_ids.add(best_tid)
-                        
-                        # OCR Trigger
-                        now_ts = time.time()
-                        bottle_id = best_tid
-                        roi = det["roi"]
-                        
-                        if roi is not None and roi.size > 0:
-                            if OCR_ENABLED and ocr_skip_counters[ci] == 0:
-                                if (now_ts - last_ocr_time[ci] > OCR_INTERVAL):
-                                    try:
-                                        h, w = roi.shape[:2]
-                                        roi_s = cv2.resize(roi, (int(w*ROI_DOWNSCALE), int(h*ROI_DOWNSCALE)))
-                                        ocr_req_id = f"Cam{ci}_ID{bottle_id}_{uuid.uuid4().hex[:6]}"
-                                        ocr_input_q.put_nowait((ocr_req_id, roi_s))
-                                        last_ocr_time[ci] = now_ts
-                                        ocr_skip_counters[ci] = OCR_SKIP_AFTER
-                                    except queue.Full: pass
-                            else:
-                                ocr_skip_counters[ci] = max(0, ocr_skip_counters[ci]-1)
+                    trackers = trackers_per_cam[cam_idx]
+                    frame = frames[cam_idx]
+
+                    if info['new']:
+                        # Maak nieuwe tracker aan
+                        trackers[tid] = BottleTracker(tid, box, frame, status_label)
                     else:
-                        new_id = next_id[ci]
-                        next_id[ci] += 1
-                        nb = GasBottle(new_id, det["center"], current_time, ci, det["color"])
-                        nb.status = det["pred"]
-                        curr_trackers[new_id] = nb
-                        det["matched_id"] = new_id
-                        hf.check_and_add_global_bottle(global_bottles, nb)
+                        # Update bestaande
+                        if tid in trackers:
+                            trackers[tid].update(box, frame, status_label)
 
-                # Aging
-                for tid in list(curr_trackers.keys()):
-                    if tid not in matched_ids:
-                        curr_trackers[tid].increment_age()
-                    if curr_trackers[tid].age > MAX_AGE:
-                        del curr_trackers[tid]
+            # ---------------- STAP 4: PROCESSING & CLEANUP ----------------
+            # Hier gebeurt de magie: flessen die weg zijn worden verwerkt
+            for i, trackers in enumerate(trackers_per_cam):
+                to_delete = []
+                for tid, tracker in trackers.items():
+                    # Als de fles X frames niet gezien is, beschouwen we hem als 'klaar'
+                    if tracker.disappeared_count > MAX_DISAPPEARED:
+                        if not tracker.is_processed:
+                            # === DIT IS HET MOMENT ===
+                            # 1. OCR op de BESTE foto die we ooit zagen van deze fles
+                            year, weight = get_best_ocr_data(tracker.best_roi, bottle_id=tid)
+                            final_status = tracker.get_final_status()
+                            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-                # Draw
-                for det in current_detections:
-                    x1, y1, x2, y2 = det["box"]
-                    b_obj = curr_trackers.get(det["matched_id"])
-                    
-                    data_txt = ""
-                    if b_obj and (b_obj.prod_year != "N/A" or b_obj.tarra_weight != "N/A"):
-                        data_txt = f"| Y:{b_obj.prod_year} | W:{b_obj.tarra_weight}"
-
-                    label = f"ID {det['matched_id']} {det['color']} {det['pred']} {data_txt}"
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0,255,0), 2)
-                    hf.draw_label(frame, x1, y1-10, label)
+                            # 2. Schrijf weg
+                            with open(OUTPUT_CSV, 'a') as f:
+                                line = f"{i},{tid},{final_status},{year},{weight},{timestamp}\n"
+                                f.write(line)
+                            
+                            print(f"✅ Opgeslagen: Cam {i} ID {tid} -> {year} / {weight} ({final_status})")
+                            tracker.is_processed = True
+                        
+                        to_delete.append(tid)
                 
-                vis.append(frame)
+                for tid in to_delete:
+                    del trackers[tid]
 
-            hf.check_and_log_lost_bottles(global_bottles, final_output_filepath, MAX_AGE)
-                    
-            if vis:
-                cv2.imshow(WINDOW_NAME, cv2.hconcat(vis))
-            if (cv2.waitKey(1) & 0xFF) == 27: break
+            # ---------------- STAP 5: VISUALISATIE ----------------
+            # Gewoon simpele boxes tekenen voor de gebruiker
+            vis_frames = []
+            for i, frame in enumerate(frames):
+                trackers = trackers_per_cam[i]
+                for tid, t in trackers.items():
+                    if t.disappeared_count == 0: # Alleen tekenen als hij er is
+                        x1, y1, x2, y2 = map(int, t.box)
+                        color = (0, 255, 0) if "ok" in t.get_final_status().lower() else (0, 0, 255)
+                        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                        cv2.putText(frame, f"ID {tid}", (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0,0,0), 4)
+                        cv2.putText(frame, f"ID {tid}", (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255,255,255), 2)
+                
+                # Resize voor display
+                vis_frames.append(cv2.resize(frame, (480, 360)))
 
-    finally:
-        print("[INFO] Stopping workers...")
-        if OCR_ENABLED:
-            for _ in ocr_workers: ocr_input_q.put("STOP")
-            for p in ocr_workers: p.join()
+            combined = np.hstack(vis_frames)
+            cv2.imshow("Multi-Cam Process", combined)
             
-        for cap in caps: cap.release()
+            if cv2.waitKey(1) == 27: # ESC
+                break
+
+    except KeyboardInterrupt:
+        print("Gestopt door gebruiker.")
+    finally:
+        # Alles wat nog in het geheugen zit wegschrijven (voor als je vroegtijdig stopt)
+        print("Resterende flessen verwerken...")
+        for i, trackers in enumerate(trackers_per_cam):
+            for tid, tracker in trackers.items():
+                if not tracker.is_processed:
+                    year, weight = get_best_ocr_data(tracker.best_roi)
+                    final_status = tracker.get_final_status()
+                    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    with open(OUTPUT_CSV, 'a') as f:
+                        f.write(f"{i},{tid},{final_status},{year},{weight},{ts}\n")
+                    print(f"✅ Opgeslagen (Clean-up): ID {tid}")
+
+        for c in caps: c.release()
         cv2.destroyAllWindows()
-        hf.flush_and_log_all_global_bottles(global_bottles, final_output_filepath)
-        print("[INFO] Done.")
+        print(f"Klaar! Resultaten in {OUTPUT_CSV}")
 
 if __name__ == "__main__":
     main()
