@@ -66,8 +66,9 @@ def gemini_worker(input_q, output_q, ready_evt):
                     model=model_name,
                     contents=(
                         f"I'll give you text detected on a gasbottle label please give me only the expire year in YYYY format. (example answer: 2026)"
-                        "Apart from this we need the tarra weight of the bottle should look like this [number]kg, (example answer: 19,11kg)"
-                        "Be realistic with the data provided and the most accurate as possible"
+                        "Apart from this we need the tarra weight of the bottle should look like this [number]kg, (example answer: 19,1kg or maybe 19.11kg if necessary)."
+                        "Do not add to the tarra weight, more info just than 2 digit after comma"
+                        "Be realistic with the data provided and the most accurate as possible, do not invent or put very big numbers, for example if you see 170 think more in 17.0kg than 170kg"
                         "Take into account that tarra is a float so it will be number, in most cases"
                         "Format: JSON with values: Expire_year: YYYY, Tarra_Weight: NNKg\n"
                         "Give accurate values.\n"

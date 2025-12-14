@@ -87,7 +87,7 @@ class WorkerManager:
         while not self.ocr_output_q.empty():
             try:
                 ocr_req_id, raw_text = self.ocr_output_q.get_nowait()
-                print(f'OCR {ocr_req_id} : {raw_text}')
+                #print(f'OCR {ocr_req_id} : {raw_text}')
                 ci, bottle_id, _ = hf.parse_ocr_id(ocr_req_id)
                 bottle = hf.get_individual_gas_bottle(global_bottles, ci, bottle_id)
                 if bottle: 

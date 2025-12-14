@@ -1,3 +1,5 @@
+from collections import Counter
+from collections.abc import Set
 from datetime import datetime
 from typing import List
 
@@ -35,8 +37,12 @@ class GasBottle:
         self.status = status
         self.pred_prob = 1.0
         # Set to track ALL statuses this bottle has ever had
-        self.status_history = set()
-        self.status_history.add(status)
+        self.status_history: List[str] = []
+        if status:
+            self.status_history.append(status)
+            
+        # 2. OCR Status History (Set): For binary/veto logic
+        self.ocr_status_history: Set[str] = set()
 
     @staticmethod
     def generate_cam_identifier(ci) -> str:
@@ -59,7 +65,9 @@ class GasBottle:
         
         # --- STATUS UPDATE FIX ---
         self.status = status
-        self.status_history.add(status) # Remember this status
+        
+        if status:
+            self.status_history.append(status) # Remember this status
 
         if color and color != "N/A":
             self.color_history.append(color)
@@ -107,6 +115,7 @@ class GlobalBottle:
         self.instances = {}
         self.add_instance(initial_bottle)
         self.gemini_working = False  # Flag to indicate if Gemini processing is ongoing
+        self.NOK_THRESHOLD = 0.30  # >30% classifier 'nok' results -> Push
 
     def add_instance(self, bottle: GasBottle):
         if bottle.global_id != self.global_id:
@@ -151,25 +160,30 @@ class GlobalBottle:
     
     def processOcrResults(self, year: str, tarra_weight: str):
 
+        if not self.instances: return
+
         any_bottle: GasBottle = next(iter(self.instances.values()))
 
-    
         # Bussiness logic for year
         if year == "N/A" or year == None:
-            any_bottle.status_history.add("nok")
+            any_bottle.ocr_status_history.add("nok")
             return
         
         # Bussiness logic for weight
         if tarra_weight == "N/A" or tarra_weight == None:
-            any_bottle.status_history.add("nok")
+            any_bottle.ocr_status_history.add("nok")
             return
 
-        invalidYear = int(year) <= 2025
-        if invalidYear:
-            any_bottle.status_history.add("nok")
+        try:
+            # Logic Check (Example: Year <= 2025 is invalid)
+            if int(year) <= 2025:
+                any_bottle.ocr_status_history.add("nok")
+                return
+        except ValueError:
+            any_bottle.ocr_status_history.add("nok")
             return
             
-        any_bottle.status_history.add("ok")
+        any_bottle.ocr_status_history.add("ok")
 
 
     def is_stale(self, max_age_threshold: int) -> bool:
@@ -193,20 +207,33 @@ class GlobalBottle:
         Checks status_history of ALL instances. 
         If 'nok' ever appeared, return 'nok'.
         """
-        all_seen_statuses = set()
+        # Check first ocr status
+        all_ocr_statuses = set()
+        for b in self.instances.values():
+            all_ocr_statuses.update(b.ocr_status_history)
+            
+        if "nok" in all_ocr_statuses:
+            return "Push" # Critical failure (Year/Weight incorrect)
 
-        for bottle in self.instances.values():
-            if hasattr(bottle, 'status_history'):
-                print(f"Bottle status gloval: {bottle.status_history}")
-                all_seen_statuses.update(bottle.status_history)
-            else:
-                all_seen_statuses.add(getattr(bottle, "status", "ok"))
+        # Check classifier status history
+        all_visual_statuses = []
+        for b in self.instances.values():
+            valid_stats = [s.lower() for s in b.status_history if s and s != "N/A"]
+            all_visual_statuses.extend(valid_stats)
 
-        # Normalize strings
-        clean_statuses = {str(s).lower() for s in all_seen_statuses}
+        if not all_visual_statuses:
+            return "Fill" # Default to OK if no visual data
 
-        if "nok" in clean_statuses:
-            return "Push"
+        counts = Counter(all_visual_statuses)
+        total_valid = sum(counts.values())
+        nok_count = counts.get("nok", 0)
+
+        if total_valid > 0:
+            nok_ratio = nok_count / total_valid
+            print(f"[DEBUG ID{self.global_id}] NOK Ratio: {nok_ratio:.2f}")
+            
+            if nok_ratio > self.NOK_THRESHOLD:
+                return "Push"
         
         return "Fill"
     
