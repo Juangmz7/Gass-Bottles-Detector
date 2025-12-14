@@ -101,7 +101,7 @@ def process_worker(input_queue, output_queue, ready_event):
                 
                 # Debug print
                 # if cleaned:
-                    #  print(f"[OCR worker] OCR result for ID {ocr_id}: '{cleaned}'")
+                #     print(f"[OCR worker] OCR result for ID {ocr_id}: '{cleaned}'")
                 
                 output_queue.put((ocr_id, cleaned))
                 

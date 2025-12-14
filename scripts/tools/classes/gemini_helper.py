@@ -65,14 +65,29 @@ def gemini_worker(input_q, output_q, ready_evt):
                 response = client.models.generate_content(
                     model=model_name,
                     contents=(
-                        f"I'll give you text detected on a gasbottle label please give me only the expire year in YYYY format. (example answer: 2026)"
-                        "Apart from this we need the tarra weight of the bottle should look like this [number]kg, (example answer: 19,1kg or maybe 19.11kg if necessary)."
-                        "Do not add to the tarra weight, more info just than 2 digit after comma"
-                        "Be realistic with the data provided and the most accurate as possible, do not invent or put very big numbers, for example if you see 170 think more in 17.0kg than 170kg"
-                        "Take into account that tarra is a float so it will be number, in most cases"
-                        "Format: JSON with values: Expire_year: YYYY, Tarra_Weight: NNKg\n"
-                        "Give accurate values.\n"
-                        f"Text: {text_blob}"
+                        "ROLE: You are an expert Industrial Data Extractor specialized in Gas Bottle OCR analysis.\n"
+                        "TASK: Extract the 'Expire_year' and 'Tarra_Weight' from the provided raw OCR text.\n\n"
+                        
+                        "--- DOMAIN RULES (STRICT) ---\n"
+                        "1. TARRA WEIGHT (Tare):\n"
+                        "   - Standard gas bottles typically weigh between 5.0kg and 35.0kg (Tare).\n"
+                        "   - LOGIC: If you see a number like '145' or '170', it is a missing decimal error. Convert it -> 14.5kg, 17.0kg.\n"
+                        "   - LOGIC: If a number is > 40, it is likely incorrect or a missing decimal. Adjust it to fit the 5-35kg range if plausible, otherwise ignore it.\n"
+                        "   - LOGIC: If a number is < 3, it is likely noise.\n"
+                        "   - Format: Use a dot (.) for decimals (e.g., 12.5kg).\n\n"
+                        
+                        "2. EXPIRE YEAR:\n"
+                        "   - Look for a future or recent year (e.g., 2023, 2024, 2025, 2026, 2030).\n"
+                        "   - Ignore 4-digit numbers that look like serial numbers or weights (e.g., 1965 might be a standard reference, usually year is > 2020).\n\n"
+                        
+                        "--- OUTPUT FORMAT ---\n"
+                        "Return ONLY valid JSON. If a value is not found, use null.\n"
+                        "{\n"
+                        '  "Expire_year": "YYYY" or null,\n'
+                        '  "Tarra_Weight": "XX.Xkg" or null\n'
+                        "}\n\n"
+                        
+                        f"INPUT TEXT: {text_blob}"
                     )
                 )
                 result = response.text.strip()

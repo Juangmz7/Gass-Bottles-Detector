@@ -223,5 +223,6 @@ runs/
 
 # Output data
 output_data/
+ground_truth/
 
 # Image Crops
