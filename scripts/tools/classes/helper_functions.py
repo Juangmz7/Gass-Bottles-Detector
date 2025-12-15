@@ -377,8 +377,7 @@ def _probs_to_array(probs):
 
 def classify_roi_bgr(roi_bgr, clf_model, imgsz):
     try:
-        roi_rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB)
-        res = clf_model.predict(source=roi_rgb, imgsz=imgsz, batch=1, verbose=False)[0]
+        res = clf_model.predict(source=roi_bgr, imgsz=imgsz, batch=1, verbose=False)[0]
     except Exception as e:
         raise RuntimeError(f"classify predict failed: {e}")
 

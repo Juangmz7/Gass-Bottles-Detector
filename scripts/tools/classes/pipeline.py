@@ -125,49 +125,58 @@ class Pipeline:
         if result.boxes:
             boxes = result.boxes.xyxy.cpu().numpy()
             
-            # --- CORRECTION START: Handle Letterbox Coordinates ---
+            # --- Coordinate Calculations ---
             raw_h, raw_w = raw_frame.shape[:2]
             input_h, input_w = Config.PANEL_H, Config.PANEL_W
             
-            # Calculate the scale and padding used during letterbox
             scale = min(input_w / raw_w, input_h / raw_h)
             nw, nh = int(raw_w * scale), int(raw_h * scale)
             pad_x = (input_w - nw) // 2
             pad_y = (input_h - nh) // 2
-            # ------------------------------------------------------
+
+            # 1. EXPAND THE CROP (Margin)
+            # We add 10% extra space around the box. 
+            # If the box is too tight, the model gets confused.
+            margin_ratio = 0.10 
 
             for box in boxes:
                 x1, y1, x2, y2 = map(int, box)
                 
-                # 1. Remove padding
+                # Reverse Letterbox (Remove padding)
                 x1_u = x1 - pad_x
                 y1_u = y1 - pad_y
                 x2_u = x2 - pad_x
                 y2_u = y2 - pad_y
                 
-                # 2. Scale back to original resolution
+                # Scale back to original size
                 rx1 = int(x1_u / scale)
                 ry1 = int(y1_u / scale)
                 rx2 = int(x2_u / scale)
                 ry2 = int(y2_u / scale)
                 
-                # 3. Clip to frame boundaries (Safety)
-                rx1 = max(0, min(rx1, raw_w))
-                ry1 = max(0, min(ry1, raw_h))
-                rx2 = max(0, min(rx2, raw_w))
-                ry2 = max(0, min(ry2, raw_h))
+                # Apply Margin
+                w_box = rx2 - rx1
+                h_box = ry2 - ry1
+                mx = int(w_box * margin_ratio)
+                my = int(h_box * margin_ratio)
+                
+                rx1 = max(0, rx1 - mx)
+                ry1 = max(0, ry1 - my)
+                rx2 = min(raw_w, rx2 + mx)
+                ry2 = min(raw_h, ry2 + my)
                 
                 roi = raw_frame[ry1:ry2, rx1:rx2]
-                            
+                
+                # 2. CLASSIFY & DEBUG
+                color = hf.get_dominant_color(roi) if roi.size > 0 else "N/A"
                 p_name, p_prob = "N/A", 0.0
+
                 if roi.size > 0 and self.clf_model:
                      p_name, p_prob, _ = hf.classify_roi_bgr(roi, self.clf_model, imgsz=Config.CLS_IMGSZ)
 
-                color = hf.get_dominant_color(roi) if roi.size > 0 else "N/A"
-
                 det = {
-                    "center": ((x1+x2)/2, (y1+y2)/2), # Keep center in display coords for drawing
-                    "box": (x1, y1, x2, y2),          # Keep box in display coords for drawing
+                    "center": ((x1+x2)/2, (y1+y2)/2), 
+                    "box": (x1, y1, x2, y2),          
                     "color": color,
                     "pred": p_name,
                     "prob": p_prob,
