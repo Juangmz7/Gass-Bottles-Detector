@@ -65,29 +65,32 @@ def gemini_worker(input_q, output_q, ready_evt):
                 response = client.models.generate_content(
                     model=model_name,
                     contents=(
-                        "ROLE: You are an expert Industrial Data Extractor specialized in Gas Bottle OCR analysis.\n"
-                        "TASK: Extract the 'Expire_year' and 'Tarra_Weight' from the provided raw OCR text.\n\n"
-                        
-                        "--- DOMAIN RULES (STRICT) ---\n"
-                        "1. TARRA WEIGHT (Tare):\n"
-                        "   - Standard gas bottles typically weigh between 5.0kg and 35.0kg (Tare).\n"
-                        "   - LOGIC: If you see a number like '145' or '170', it is a missing decimal error. Convert it -> 14.5kg, 17.0kg.\n"
-                        "   - LOGIC: If a number is > 40, it is likely incorrect or a missing decimal. Adjust it to fit the 5-35kg range if plausible, otherwise ignore it.\n"
-                        "   - LOGIC: If a number is < 3, it is likely noise.\n"
-                        "   - Format: Use a dot (.) for decimals (e.g., 12.5kg).\n\n"
-                        
-                        "2. EXPIRE YEAR:\n"
-                        "   - Look for a future or recent year (e.g., 2023, 2024, 2025, 2026, 2030).\n"
-                        "   - Ignore 4-digit numbers that look like serial numbers or weights (e.g., 1965 might be a standard reference, usually year is > 2020).\n\n"
-                        
-                        "--- OUTPUT FORMAT ---\n"
-                        "Return ONLY valid JSON. If a value is not found, use null.\n"
-                        "{\n"
-                        '  "Expire_year": "YYYY" or null,\n'
-                        '  "Tarra_Weight": "XX.Xkg" or null\n'
-                        "}\n\n"
-                        
-                        f"INPUT TEXT: {text_blob}"
+                        f"""
+                        ROLE: You are an expert Industrial Data Extractor specialized in Gas Bottle OCR analysis.
+                        TASK: Extract the 'Expire_year' and 'Tarra_Weight' from the provided raw OCR text.
+
+                        --- DOMAIN RULES (STRICT) ---
+
+                        1. TARRA WEIGHT (Tare):
+                        - Range: Standard bottles are 10.0kg to 25.0kg.
+                        - Decimal Repair: If you see '107', '145' or '125', assume missing decimal -> 10.7kg, 14.5kg, 12.5kg.
+                        - Noise: Ignore numbers < 3.0.
+
+                        2. EXPIRE YEAR (CRITICAL):
+                        - **FUSED TEXT HANDLING**: The OCR often fuses the year with weight labels (e.g., "KG-2034", "P152034", "2034KG"). You MUST separate them.
+                        - **UN1965 TRAP**: "1965" is the UN Code for LPG gas. IT IS NOT THE YEAR. Ignore "1965".
+                        - **VALID RANGE**: Look for years from 2010.
+                        - **PRIORITY**: If multiple numbers exist, prioritize the one in the 2023-2045 range that is NOT 1965.
+
+                        --- OUTPUT FORMAT ---
+                        Return ONLY valid JSON.
+                        {{
+                        "Expire_year": "YYYY" or null,
+                        "Tarra_Weight": "XX.Xkg" or null
+                        }}
+
+                        INPUT TEXT: {text_blob}
+                        """
                     )
                 )
                 result = response.text.strip()
