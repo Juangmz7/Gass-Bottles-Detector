@@ -213,6 +213,7 @@ class GlobalBottle:
             all_ocr_statuses.update(b.ocr_status_history)
             
         if "nok" in all_ocr_statuses:
+            print(f"[DEBUG ID{self.global_id}] OCR Status NOK detected.")
             return "Push" # Critical failure (Year/Weight incorrect)
 
         # Check classifier status history

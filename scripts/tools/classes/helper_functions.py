@@ -405,7 +405,6 @@ def classify_roi_bgr(roi_bgr, clf_model, imgsz):
     try:
         names = clf_model.model.names if hasattr(clf_model, "model") else clf_model.names
         pred_name = names.get(pred_idx, str(pred_idx)) if isinstance(names, dict) else names[pred_idx]
-        print(f"[DEBUG] Classify ROI - predicted: {pred_name} ({pred_prob:.3f})")
     except:
         pred_name = str(pred_idx)
 
