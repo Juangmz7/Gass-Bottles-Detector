@@ -1,0 +1,3 @@
+ObjectID,Timestamp_in,Timestamp_out,Duration,Color,Status,Pred_Prob
+Cam1_ID1,2025-12-13 16:18:05,2025-12-13 16:18:25,20.45s,Black,ok,0.996
+Cam1_ID2,2025-12-13 16:18:27,2025-12-13 16:18:41,14.47s,Black,ok,0.679

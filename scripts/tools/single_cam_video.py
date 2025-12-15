@@ -17,6 +17,9 @@ import time
 from pathlib import Path
 from datetime import datetime
 
+from classes.video_batch_utils import list_video_batches, prompt_pick_batch
+
+
 import cv2
 import numpy as np
 from ultralytics import YOLO
@@ -65,8 +68,7 @@ from scripts.tools.classes.helper_classes import GasBottle
 # ----------------- CONFIG -----------------
 
 # Single video to process
-VIDEO_PATH = ROOT / "output_video" / "cam1.mp4"   # change to your video if needed
-
+VIDEO_PATH = None 
 # Models
 DETECTION_MODEL_NAME = "train2"
 CLASSIFY_MODEL_NAME = "bottle_clf_yolo17"
@@ -108,21 +110,36 @@ def find_latest_file(root: Path, pattern: str) -> Path | None:
         return None
     return max(candidates, key=lambda p: p.stat().st_mtime)
 
-def find_latest_yolo_run(base_dir: Path) -> Path | None:
+def find_latest_best_pt(kind: str) -> Path:
     """
-    Find newest run folder under base_dir that contains weights/best.pt.
-    Works for runs/detect and runs/classify.
+    Find newest weights/best.pt under ROOT/runs/<kind>/ (kind = 'detect' or 'classify').
+    Returns the path to best.pt.
     """
-    if not base_dir.exists():
-        return None
+    base = ROOT / "runs" / kind
+    if not base.exists():
+        raise FileNotFoundError(f"Missing folder: {base}")
 
-    best_paths = list(base_dir.rglob("weights/best.pt"))
-    if not best_paths:
-        return None
+    bests = list(base.rglob("weights/best.pt"))
+    if not bests:
+        raise FileNotFoundError(f"No weights/best.pt found anywhere under: {base}")
 
-    newest_best = max(best_paths, key=lambda p: p.stat().st_mtime)
-    # Return the run folder (e.g., .../train3)
-    return newest_best.parents[1]  # weights/best.pt -> weights -> <run>
+    return max(bests, key=lambda p: p.stat().st_mtime)
+
+
+def resolve_model_path(kind: str, preferred_run_name: str) -> Path:
+    """
+    Try preferred run name first (runs/<kind>/<preferred>/weights/best.pt),
+    otherwise fall back to newest available best.pt in runs/<kind>.
+    """
+    preferred = ROOT / "runs" / kind / preferred_run_name / "weights" / "best.pt"
+    if preferred.exists():
+        return preferred
+
+    latest = find_latest_best_pt(kind)
+    print(f"[WARN] {kind} model '{preferred_run_name}' missing or empty: {preferred}")
+    print(f"[INFO] Using latest {kind} model: {latest}")
+    return latest
+
 
 def resolve_video_path(video_path: Path) -> Path:
     """Use VIDEO_PATH if it exists, otherwise pick latest mp4 in output_video."""
@@ -140,42 +157,42 @@ def resolve_video_path(video_path: Path) -> Path:
     print(f"[INFO] Using latest video: {latest}")
     return latest
 
-def resolve_model_path(model_path: Path, kind: str, preferred_name: str) -> Path:
-    """
-    Use model_path if exists. Otherwise pick latest runs/<kind>/*/weights/best.pt.
-    kind: 'detect' or 'classify'
-    """
-    if model_path.exists():
-        return model_path
 
-    base = ROOT / "runs" / kind
-    latest_run = find_latest_yolo_run(base)
-    if latest_run is None:
-        raise FileNotFoundError(
-            f"Model not found: {model_path}\n"
-            f"And no weights/best.pt found under: {base}"
-        )
-
-    chosen = latest_run / "weights" / "best.pt"
-    print(f"[WARN] {kind} model '{preferred_name}' not found at: {model_path}")
-    print(f"[INFO] Using latest {kind} run: {latest_run.name} -> {chosen}")
-    return chosen
 
 
 def ensure_files():
     global VIDEO_PATH, YOLO_MODEL_PATH, CLS_PATH, DETECTION_MODEL_NAME, CLASSIFY_MODEL_NAME
 
-    # --- resolve video ---
-    VIDEO_PATH = resolve_video_path(VIDEO_PATH)
+    # ---- pick batch/video ----
+    videos_dir = ROOT / "videos"
+    batches = list_video_batches(videos_dir)
+    batch_key, vids = prompt_pick_batch(batches)
 
-    # --- resolve detector ---
-    YOLO_MODEL_PATH = resolve_model_path(YOLO_MODEL_PATH, "detect", DETECTION_MODEL_NAME)
-    # Update name if we fell back
-    DETECTION_MODEL_NAME = YOLO_MODEL_PATH.parents[2].name  # runs/detect/<name>/weights/best.pt
+    print("\nVideos in selected batch:")
+    for i, p in enumerate(vids, 1):
+        print(f"  [{i}] {p.name}")
 
-    # --- resolve classifier ---
-    CLS_PATH = resolve_model_path(CLS_PATH, "classify", CLASSIFY_MODEL_NAME)
-    CLASSIFY_MODEL_NAME = CLS_PATH.parents[2].name  # runs/classify/<name>/weights/best.pt
+    while True:
+        choice = input("\nPick a video number from this batch: ").strip()
+        if choice.isdigit() and 1 <= int(choice) <= len(vids):
+            VIDEO_PATH = vids[int(choice) - 1]
+            break
+        print("Invalid choice.")
+
+    print(f"[INFO] Using video: {VIDEO_PATH}")
+
+    # ---- resolve models (handles empty train2 etc) ----
+    YOLO_MODEL_PATH = resolve_model_path("detect", DETECTION_MODEL_NAME)
+    CLS_PATH = resolve_model_path("classify", CLASSIFY_MODEL_NAME)
+
+    # update names to what we actually loaded (useful for logging filenames)
+    DETECTION_MODEL_NAME = YOLO_MODEL_PATH.parents[2].name   # .../runs/detect/<name>/weights/best.pt
+    CLASSIFY_MODEL_NAME = CLS_PATH.parents[2].name           # .../runs/classify/<name>/weights/best.pt
+
+    print(f"[INFO] Detector model: {YOLO_MODEL_PATH}")
+    print(f"[INFO] Classifier model: {CLS_PATH}")
+
+
 
 
 def draw_label(bg, x, y, txt, scale=0.6, thick=1, fg=(255, 255, 255), bgc=(0, 0, 0)):
