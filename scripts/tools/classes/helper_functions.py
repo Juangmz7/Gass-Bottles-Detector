@@ -358,6 +358,11 @@ def letterbox(img, W, H, color=(0,0,0)):
 def draw_label(bg, x, y, txt, scale=0.7, thick=2, fg=(255,255,255), bgc=(0,0,0)):
     (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
     pad = 5
+
+    # Keep label fully inside the frame to avoid invisible or clipped text.
+    y = max(y, th + 2 * pad)
+    x = max(0, min(x, bg.shape[1] - tw - 2 * pad))
+
     cv2.rectangle(bg, (x, y - th - 2*pad), (x + tw + 2*pad, y), bgc, -1)
     cv2.putText(bg, txt, (x + pad, y - pad), cv2.FONT_HERSHEY_SIMPLEX, scale, fg, thick, cv2.LINE_AA)
 
