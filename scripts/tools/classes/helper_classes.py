@@ -115,7 +115,7 @@ class GlobalBottle:
         self.instances = {}
         self.add_instance(initial_bottle)
         self.gemini_working = False  # Flag to indicate if Gemini processing is ongoing
-        self.NOK_THRESHOLD = 0.30  # >30% classifier 'nok' results -> Push
+        self.NOK_THRESHOLD = 0.15  # >15% classifier 'nok' results -> Push
 
     def add_instance(self, bottle: GasBottle):
         if bottle.global_id != self.global_id:
