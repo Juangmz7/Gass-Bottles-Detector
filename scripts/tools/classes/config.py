@@ -41,7 +41,7 @@ class Config:
     OCR_INTERVAL = 0.2
     ROI_DOWNSCALE = 0.6
     OCR_SKIP_AFTER = 3
-    OCR_WORKER_COUNT = 10
+    OCR_WORKER_COUNT = 1
 
     GEMINI_ENABLED = True
     GEMINI_SIMULATE = False 

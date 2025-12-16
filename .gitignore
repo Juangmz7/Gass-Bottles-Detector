@@ -221,7 +221,6 @@ output_video/
 
 # Output data
 output_data/
-ground_truth/
 performance_results/
 
 # Image Crops
