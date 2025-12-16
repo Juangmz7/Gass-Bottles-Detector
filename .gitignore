@@ -212,14 +212,15 @@ __pycache__/
 *.pyc
 videos/
 output_video/
+
 *.pt
 *.mp4
-runs/
+
+
 *.cache
 
 # Output data
 output_data/
+performance_results/
 
 # Image Crops
-dataset_classification/
-dataset_raw/

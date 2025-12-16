@@ -1,91 +1,176 @@
-# Bottle Detection Project (AI Applications)
+# Bottle Detection Project  
+AI Applications – Plaguetank
 
-The `README.md` in this repository holds the latest information about our work.  
-You can find here:
+##  Overview
+This repository contains the latest documentation and results for the **Bottle Detection Project**, an AI driven computer vision system for inspecting gas bottles on a conveyor belt.
+
+The README provides:
+- Project context
+- Customer requirements
+- System architecture
+- Performance metrics
+- Available scripts and execution instructions
+- Dataset overview
 
 ---
 
-## Context of our project
-This project aims to automatically detect and classify gas bottles using AI.  
-The goal is to identify bottles that should not be refilled, for example bottles that have a dent in them or where the manufacturer is not correct.  
-The system uses video or image input and outputs either:
-- `1` → keep the bottle  
-- `0` → push the bottle out  
+##  Project Context
+This project implements a **robust computer vision pipeline** for the automatic **detection, classification, and inspection of gas bottles**.
+
+The system makes a **binary decision** for each cylinder:
+- **OK (Fill)**
+- **NOK (Reject)**
+
+This decision is based on two critical data sources:
+
+### 1. Physical State
+- Detection of visible damage or dents
+- Brand verification (Primagaz / Benegas)
+- General visual classification (OK / NOK)
+
+### 2. Quantitative Data
+- Tare weight verification
+- Production year verification
+
+The **final output** combines both checks into a single decision per bottle.
 
 ---
 
-## Customer requirements
-The main functional requirements are:
-- Detect bottles
+##  Customer Requirements
+The system must be able to:
+
+- Detect gas bottles on a conveyor belt
 - Identify visible damage or dents
-- Identify if the bottle is from Primagaz BE or Benegas 
-- Check if the date is correct, <x 
-- Check the if the tarra weight is ok
-- Decide if the bottle is “OK” or “NOK”
+- Identify whether the bottle is from **Primagaz BE** or **Benegas**
+- Verify the production date
+- Verify the tare weight
+- Output a final decision: **OK** or **NOK**
 
 ---
 
-## General architecture of our algorithm
-1. Image/Video Capture – multiple cameras record bottles moving on a conveyor.
-2. Object Detection (YOLOv8n) – the AI model detects and classifies bottles (front/side/top views).
-3. Decision Logic – combines detections and classification results to produce a binary decision (`OK` or `NOK`).
-4. Output – visual feedback (bounding boxes with confidence scores) or automated signal to a pusher mechanism.
+##  System Architecture
+The solution follows a **modular and stable pipeline**, optimized for data quality and execution reliability using a **“Best Shot” OCR strategy**.
 
-The model is based on YOLOv8n, fine-tuned with our own labeled dataset of gas bottles.
+### Pipeline Steps
+1. **Image / Video Capture**  
+   Multiple cameras capture bottles moving on a conveyor belt.
+
+2. **Object Detection – YOLOv8n**  
+   Bottles are detected and tracked across frames.
+
+3. **Classification – YOLOv8n-cls**  
+   The detected bottle ROI is classified as **OK** or **NOK** based on visual defects.
+
+4. **Tracking & Best Shot Selection**  
+   - Classification votes are aggregated over time  
+   - The highest-quality ROI (“Best Shot”) is saved per bottle
+
+5. **OCR Processing**  
+   OCR is executed **only once**, when the bottle leaves the frame:
+   - Tare weight
+   - Production year
+
+6. **Final Logging**  
+   A single CSV entry is written per unique bottle ID, containing:
+   - Final status
+   - Read tare weight
+   - Production year
+
+---
+
+##  Latest Performance Results
+Performance measured on a dataset of **30 bottles**, combining detection, classification, and OCR.
+
+### Overall Metrics
+
+| Metric                                  | Value  | 
+| --------------------------------------- | ------ | 
+| Classification Accuracy                 | 0.7.   | 
+| MAE (Mean Absolute Error in KG)         | 3.9    | 
+| Critical Reading Failures (>500g error) | 7      | 
+| Dangerous Fills (>500g error & passed)  | 0      | 
+| Safety Critical Misses (Label)          | 0      |
+| StDev of Error (KG)                     | 6.3    | 
+| Macro Precision                         | 0.78   |
+| Macro Recall                            | 0.75   |
+| Macro F1-Score                          | 0.69   |
+
+### Training Metrics
+
+| Model                        | Metric         | Best Value |
+| ---------------------------- | -------------- | ---------- | 
+| YOLOv8n (Detection)          | mAP50–95 (B)   | 0.8947     | 
+| YOLOv8n-cls (Classification) | Top-1 Accuracy | 0.9960     | 
 
 ---
 
-## Latest performance results
-After initial fine-tuning with approximately:
-- 200 training images
-- 41 validation images
-the model achieved:
+##  Scripts & How to Run
 
-Metric     Value 
----------  ----- 
-Precision  ~0.90  -> Van alle detecties die het model als “gasfles” voorspelt, is ongeveer 90% effectief correct.
-Recall     ~0.99  -> Van alle echte flessen in de beelden herkent het model er 99% correct.
-mAP50      ~0.97  -> Een waarde van 0.97 toont aan dat het model zowel nauwkeurig als consistent detecteert, met weinig overlapfouten. Dus de bounding boxes zijn goed gepositioneerd
+### 1. Install Tesseract OCR
+- Download and install **Tesseract for Windows**
+- Note the installation path  
+  (e.g. `C:\Program Files\Tesseract-OCR\tesseract.exe`)
 
----
+#### Install Python Dependencies
 
-## Scripts and tools
+pip install -r requirements.txt
 
-Script                          | Purpose                                      |
-------------------------        | -------------------------------------------- |
-scripts/train_model.py          | Trains the YOLOv8n model using `dataset.yaml`|
-scripts/test_model.py           | Runs detection on images or video clips      |
-scripts/train_classifier_too.py | Runs classification on images or video clips |
-scripts/video_cut.py            | Cuts long videos into short 20s test clips   |
-scripts/sync_video.py           | Detects from 3 different camera's showing and id per bottle |
-scripts/augmentation.py         | Transforms image for extra data to train your model |
+### 2. Preparing Models and Data (CRITICAL STEP)
+The reported results are generated using specific trained models. These model binaries (.pt files) must be acquired and placed correctly.
 
-### Required tools and libraries
-- Python 3.8+
-- LabelImg (for manual labeling)
-- pip install -r requirements.txt
-  
----
+#### A. How to Obtain Model Binaries
+The trained models are binary files and are not committed directly to the Git repository. The models are distributed via a GitHub Release:
+1. Locate the Release: Go to the repository's GitHub page and click on the Releases tab.
+2. Download Models: Download the best.pt files attached to the latest release.
+3. Place Models: Place the downloaded model binaries into the following required directories:
 
-## How to run 
-Train your detection model:
-python scripts/train_model.py
+| Model                        | Folder  |
+| ---------------------------- | -------------- |
+| Detection Model |	runs/detect/train2/weights/ |
+| Classification Model |	runs/classify/train2/weights/ |
 
-Train your classifier model:
-python scripts/train_classifier_too.py
+#### B. Dataset and Input Data Structure
+The training images are available on GitHub.
 
-Test your model:
-python scripts/test_model.py
+| Datase type | Purpose    | Required Local Folder                        |
+| -------------------- | ----------------------------- | -------- |
+| Detection images      | Training data for bounding boxes.   | /dataset/images |
+| Classification images | Training data for OK/NOK classification. | /dataset/dataset_classification |
+| Input video | Place test video (e.g., cam1.mp4) here to run final_process.py. | /output_video |
 
-Test Sync with 3 camera's
-python scripts/sync_video.py
+### 3. Execution
 
----
+#### Configure Tesseract Path
+The Tesseract path must be configured in Python. Adjust the path in final_process.py:
+
+pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+
+#### Main Execution Scripts
+
+| script                                  | purpose | Execution Command |
+| --------------------------------------- | ------- | ----------------- |
+| final_process.py | Recommended single-camera pipeline with detection, classification and Best Shot OCR | python scripts/tools/final_process.py |
+| sync_video.py | Legacy multi-camera pipeline (3 cameras) | python scripts/tools/sync_video.py |
+| train.py | YOLOv8 object detection training | python scripts/train/train.py |
+| train_classifier.py | YOLOv8 classification training | python scripts/train/train_classifier.py |
+
+
+#### Utility & Analysis Scripts
+
+| script              | purpose                                                                             | 
+| ------------------- | ----------------------------------------------------------------------------------- | 
+| label_nok_interactive.py   | Interactive labeling tool for NOK bottles |
+| save_fp_fn_and_detailed_metrics.py     | Detailed performance analysis (FP / FN extraction)                                           
+| extract_frames.py         | Frame extraction from video   
+| extract_rois_for_classification.py         | Automatic ROI cropping using detection model    
+
 
 ## Data
-The dataset is not stored in GitHub due to size limitations.  
-All training and validation images/videos must be added manually in a local `dataset/` or `videos/` folder.  
-These folders are listed in `.gitignore`.
+### Current Dataset Size
+| Dataset | Train | Validation | Total |
+| ------- | ----- | ---------- | ----- |
+| Detection | 214 images | 65 images | 279 |
+| Classification | 1310 images (790 OK / 520 NOK) | 248 images (205 OK / 43 NOK) | 1558 |
 
 
 
