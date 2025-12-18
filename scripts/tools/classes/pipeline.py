@@ -252,7 +252,7 @@ class Pipeline:
                         lines = []
                         for instance in gb.get_all_instances():
                             lines.append(
-                                f"OCR results from Cam{instance.cam_id}: {', '.join(instance.ocr_texts)}\n"
+                                f"\nOCR results from Cam{instance.cam_id}: {', '.join(instance.ocr_texts)}\n"
                                 "------------------\n"
                             )
                         output_text = "".join(lines)
