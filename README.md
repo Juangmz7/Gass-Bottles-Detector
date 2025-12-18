@@ -150,7 +150,7 @@ pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tessera
 | script                                  | purpose | Execution Command |
 | --------------------------------------- | ------- | ----------------- |
 | final_process.py | Recommended single-camera pipeline with detection, classification and Best Shot OCR | python scripts/tools/final_process.py |
-| sync_video.py | Legacy multi-camera pipeline (3 cameras) | python scripts/tools/sync_video.py |
+| sync_video.py | Legacy multi-camera pipeline (3 cameras) | python scripts/tools/classes/main.py |
 | train.py | YOLOv8 object detection training | python scripts/train/train.py |
 | train_classifier.py | YOLOv8 classification training | python scripts/train/train_classifier.py |
 
