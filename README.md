@@ -15,9 +15,9 @@ The README provides:
 ---
 
 ##  Project Context
-This project implements a **robust computer vision pipeline** for the automatic **detection, classification, and inspection of gas bottles**.
+This project implements a **architecture** for the automatic **detection, classification, and inspection of gas bottles**.
 
-The system makes a **binary decision** for each cylinder:
+The system makes a **binary decision** for each bottle:
 - **Fill (Ok)**
 - **Push (Reject)**
 
@@ -106,28 +106,20 @@ Performance measured on a dataset of **85 bottles**, combining detection, classi
 
 ##  Scripts & How to Run
 
-### 1. Install Tesseract OCR
-- Download and install **Tesseract for Windows**
-- Note the installation path  
-  (e.g. `C:\Program Files\Tesseract-OCR\tesseract.exe`)
-
-#### Install Python Dependencies
+### 1. Install Python Dependencies
 
 pip install -r requirements.txt
 
 ### 2. Preparing Models and Data (CRITICAL STEP)
-The reported results are generated using specific trained models. These model binaries (.pt files) must be acquired and placed correctly.
+The reported results are generated using specific trained models.
 
 #### A. How to Obtain Model Binaries
-The trained models are binary files and are not committed directly to the Git repository. The models are distributed via a GitHub Release:
-1. Locate the Release: Go to the repository's GitHub page and click on the Releases tab.
-2. Download Models: Download the best.pt files attached to the latest release.
-3. Place Models: Place the downloaded model binaries into the following required directories:
+The trained models are binary files and are committed directly to the Git repository. You can find them in the /runs folder
 
 | Model                        | Folder  |
 | ---------------------------- | -------------- |
-| Detection Model |	runs/detect/train2/weights/ |
-| Classification Model |	runs/classify/train2/weights/ |
+| Detection Model |	runs/detect/train4/weights/ |
+| Classification Model |	runs/classify/bottle_clf_yolo/weights/ |
 
 #### B. Dataset and Input Data Structure
 The training images are available on GitHub.
@@ -136,23 +128,17 @@ The training images are available on GitHub.
 | -------------------- | ----------------------------- | -------- |
 | Detection images      | Training data for bounding boxes.   | /dataset/images |
 | Classification images | Training data for OK/NOK classification. | /dataset/dataset_classification |
-| Input video | Place test video (e.g., cam1.mp4) here to run final_process.py. | /output_video |
 
 ### 3. Execution
-
-#### Configure Tesseract Path
-The Tesseract path must be configured in Python. Adjust the path in final_process.py:
-
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 #### Main Execution Scripts
 
 | script                                  | purpose | Execution Command |
 | --------------------------------------- | ------- | ----------------- |
-| final_process.py | Recommended single-camera pipeline with detection, classification and Best Shot OCR | python scripts/tools/final_process.py |
-| sync_video.py | Legacy multi-camera pipeline (3 cameras) | python scripts/tools/classes/main.py |
-| train.py | YOLOv8 object detection training | python scripts/train/train.py |
-| train_classifier.py | YOLOv8 classification training | python scripts/train/train_classifier.py |
+| single_cam_video.py | Recommended single camera pipeline with detection, classification and Best Shot OCR | python scripts/tools/single_cam_video.py |
+| main.py |  Final Script that puts all models together | python scripts/tools/classes/main.py |
+| train.py | YOLOv8 object detection training, this model has een trained with the /dataset/images dataset. Just execute this script and the model will be trained. | python scripts/train/train.py |
+| train_classifier.py | YOLOv8 classification training, this model has been trained with the /dataset/dataset_classification dataset. Just execute this script and the model will be trained. | python scripts/train/train_classifier.py |
 
 
 #### Utility & Analysis Scripts
@@ -170,7 +156,7 @@ pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tessera
 | Dataset | Train | Validation | Total |
 | ------- | ----- | ---------- | ----- |
 | Detection | 214 images | 65 images | 279 |
-| Classification | 1310 images (790 OK / 520 NOK) | 248 images (205 OK / 43 NOK) | 1558 |
+| Classification | 1310 images (790 OK / 520 NOK) | 307 images (205 OK / 102 NOK) | 1617 |
 
 
 
