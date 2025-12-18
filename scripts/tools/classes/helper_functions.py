@@ -46,7 +46,7 @@ def get_dominant_color(roi):
         if h < 35:
             return "Yellow"
         if h < 85:
-            return "Green"
+            return "Cyan"
         if h < 130:
             return "Blue"
         if h < 145:
