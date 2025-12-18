@@ -18,8 +18,8 @@ The README provides:
 This project implements a **robust computer vision pipeline** for the automatic **detection, classification, and inspection of gas bottles**.
 
 The system makes a **binary decision** for each cylinder:
-- **OK (Fill)**
-- **NOK (Reject)**
+- **Fill (Ok)**
+- **Push (Reject)**
 
 This decision is based on two critical data sources:
 
@@ -44,7 +44,7 @@ The system must be able to:
 - Identify whether the bottle is from **Primagaz BE** or **Benegas**
 - Verify the production date
 - Verify the tare weight
-- Output a final decision: **OK** or **NOK**
+- Output a final decision: **Fill** or **Push**
 
 ---
 
