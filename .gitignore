@@ -213,7 +213,7 @@ __pycache__/
 videos/
 output_video/
 
-*.pt
+
 *.mp4
 
 
