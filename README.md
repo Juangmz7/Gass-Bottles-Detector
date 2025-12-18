@@ -79,21 +79,21 @@ The solution follows a **modular and stable pipeline**, optimized for data quali
 ---
 
 ##  Latest Performance Results
-Performance measured on a dataset of **30 bottles**, combining detection, classification, and OCR.
+Performance measured on a dataset of **85 bottles**, combining detection, classification, and OCR.
 
 ### Overall Metrics
 
 | Metric                                  | Value  | 
 | --------------------------------------- | ------ | 
-| Classification Accuracy                 | 0.7.   | 
-| MAE (Mean Absolute Error in KG)         | 3.9    | 
-| Critical Reading Failures (>500g error) | 7      | 
-| Dangerous Fills (>500g error & passed)  | 0      | 
-| Safety Critical Misses (Label)          | 0      |
-| StDev of Error (KG)                     | 6.3    | 
-| Macro Precision                         | 0.78   |
-| Macro Recall                            | 0.75   |
-| Macro F1-Score                          | 0.69   |
+| Classification Accuracy                 | 0.6   | 
+| MAE (Mean Absolute Error in KG)         | 1.9   | 
+| Critical Reading Failures (>500g error) | 17     | 
+| Dangerous Fills (>500g error & passed)  | 6      | 
+| Safety Critical Misses (Label)          | 9      |
+| StDev of Error (KG)                     | 3.6    | 
+| Macro Precision                         | 0.65   |
+| Macro Recall                            | 0.64   |
+| Macro F1-Score                          | 0.63   |
 
 ### Training Metrics
 
